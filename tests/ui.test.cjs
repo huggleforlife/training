@@ -51,7 +51,9 @@ const v1 = {
 test('UI renders all tabs, filters the library, edits weight and saves a workout between loads', async () => {
   const x=ui({[key]:JSON.stringify(v1)});
   assert.match(x.app.innerHTML,/Hybrid/);
-  assert.match(x.app.innerHTML,/Начать тренировку/);
+  assert.match(x.app.innerHTML,/Открыть тренировку/);
+  assert.match(x.app.innerHTML,/Твоя неделя/);
+  assert.doesNotMatch(x.app.innerHTML,/План занятия/);
   assert.equal(x.storage.get(key+':rollback'),JSON.stringify(v1));
   x.click('tab','profile');
   assert.match(x.app.innerHTML,/name="gripperKg"[^>]+value="45"/);
@@ -67,7 +69,7 @@ test('UI renders all tabs, filters the library, edits weight and saves a workout
   assert.equal(x.saved().v4.profile.gear.gripper,true);
   assert.equal(x.saved().v4.profile.gripReady,false);
   x.click('tab','library');
-  assert.match(x.app.innerHTML,/Найдено упражнений · 114/);
+  assert.match(x.app.innerHTML,/Найдено упражнений · 117/);
   x.fields['#library-items']={};
   x.input({filter:'q'},'кистевого эспандера');
   assert.match(x.fields['#library-items'].innerHTML,/Найдено упражнений · 1</);
@@ -147,8 +149,8 @@ test('4.1 timer expiry, restart, next technique and explicit work across rest', 
   x.click('recommend','all');
   assert.match(x.app.innerHTML,/Текущие настройки и черновик/);
   assert.match(x.app.innerHTML,/name="gear-dumbbell" type="checkbox" >/);
-  x.click('duration',130);
-  assert.match(x.app.innerHTML,/name="minutes"[^>]+value="130"/);
+  assert.doesNotMatch(x.app.innerHTML,/name="minutes"/);
+  assert.match(x.app.innerHTML,/Ориентировочное время/);
   assert.equal(x.storage.get(key),undefined);
   x.click('tab','home');
   x.click('begin');

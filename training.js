@@ -201,16 +201,16 @@ window.Training = (() => {
   };
   const moves = {
     push:['горизонтальный жим',['floor-press','knee-push','incline-push','wall-push','push','pause-push'],['wall-push','incline-push','knee-push'],['floor-press','pause-push']],
-    shoulders:['жим на плечи',['db-press','single-press'],['single-press']],
-    triceps:['акцент на трицепс',['close-press','close-push','knee-push','incline-push','wall-push'],['wall-push','incline-push','knee-push']],
+    shoulders:['жим на плечи',['db-press','single-press','pike','pike-knee'],['single-press','pike-knee'],['db-press','pike']],
+    triceps:['акцент на трицепс',['close-press','close-push','close-knee','knee-push','incline-push','wall-push'],['close-knee','wall-push','incline-push','knee-push']],
     squat:['присед',['db-squat','squat','pause-squat'],['squat'],['db-squat','pause-squat']],
-    split:['односторонняя работа ног',['split-db','split','reverse-lunge'],['split']],
+    split:['односторонняя работа ног',['split-db','split','reverse-lunge','supported-split','side-lunge'],['supported-split','split']],
     hinge:['разгибание бедра',['rdl','bridge','single-bridge','long-bridge'],['bridge'],['rdl','single-bridge']],
     calf:['икры',['calf','single-calf']],
     pull:['тяга для спины',['db-row-two','db-row','band-row','sock-row','self-row'],['band-row','self-row']],
-    'back-extra':['дополнительная работа лопаток',['band-row','db-row','prone-w','prone-t']],
+    'back-extra':['дополнительная работа лопаток',['band-row','db-row','db-row-two','sock-row','self-row','prone-w','prone-t']],
     curl:['сгибание рук',['curl','hammer','band-curl','self-curl'],[],['hammer']],
-    grip:['хват',['grip-close','suitcase','towel-grip']],
+    grip:['хват',['grip-close','suitcase','towel-grip','self-grip']],
     core:['передняя часть корпуса',['dead-bug','heel-tap','plank','heel-slide'],['heel-slide'],['plank']],
     'side-core':['боковая устойчивость корпуса',['knee-side','side-plank','bird-dog'],[],['side-plank']],
   };
@@ -272,12 +272,14 @@ window.Training = (() => {
       sets,progression,previous:prior || null,poseVerified:verified.has(x.id)};
   }
 
-  function build(s, now = Date.now()) {
-    const p = profile(s), {day,cycle} = position(s,p.program), scheduled = programs[p.program].days[day];
+  function build(s, now = Date.now(), requestedDay = null) {
+    const p=profile(s),pos=position(s,p.program);
+    const day=Number.isInteger(requestedDay)&&requestedDay>=0&&requestedDay<programs[p.program].days.length?requestedDay:pos.day;
+    const cycle=pos.cycle,extra=day!==pos.day,scheduled=programs[p.program].days[day];
     const recovery = p.readiness === 'recovery' || isRecovery(scheduled);
     const focus = strengthDays[p.program]?.[day];
     const kind = recovery ? 'recovery' : focus ? 'strength' : p.program === 'mobility' ? 'mobility' : 'skill';
-    const intensity = p.intensity, history = records(s), limit = p.minutes * 60;
+    const intensity = p.intensity, history = records(s);
     const rest = clamp(Number(s.settings?.rest)||60,60,180);
     const gymSkill = ['parallette-shift','bear','scapular','wall-scap','balance'];
     const steps = [], missing = [], excluded = {}, warnings = [];
@@ -291,17 +293,14 @@ window.Training = (() => {
     function add(id,block,target,sets=1) {
       if (!usable(id)) return false;
       const entries = expand(make(id,block,null,sets,target));
-      if (estimate([...steps,...entries]) > limit) return false;
       steps.push(...entries);
       return true;
     }
     if (p.readiness === 'tired' && !recovery) warnings.push('Есть усталость. Можно явно выбрать лёгкий режим или восстановление в профиле.');
-    if (kind === 'strength' && p.minutes < 20) warnings.push('Короткий формат сокращает разминку и рабочий объём. Увеличь лимит для полной тренировки.');
-    if (p.minutes > 60) warnings.push('Длинный лимит оставляет запас на отдых и технику. Объём подходов ограничен.');
     if (kind === 'strength') {
       const warm = focus.includes('squat') || focus.includes('split') ? [['march',120],['hinge',9],['squat',9]] :
         [['march',110],['shoulder-roll',45],['wrist-roll',35]];
-      for (const [id,target] of warm) add(id,'warm',p.minutes < 20 ? Math.ceil(target/2) : target);
+      for (const [id,target] of warm) add(id,'warm',target);
       if (p.program === 'gym') {
         const id = gymSkill.find(usable);
         if (id) add(id,'skill',items[id].unit === 'sec' ? 25 : 6,2);
@@ -312,44 +311,35 @@ window.Training = (() => {
         const candidates = [...new Set([...(intensity === 'easy' ? easy : intensity === 'hard' ? hard : []),...ids])];
         const id = candidates.filter(usable).find(id=>!chosen.some(x=>x.id===id) &&
           (!['push','pause-push','close-push'].includes(id) || p.pushupCapacity == null || Number(p.pushupCapacity) >= 4));
-        if (!id) { missing.push(name+' · нет подходящего варианта'); continue; }
+        if (!id) { missing.push(name+' · нет безопасной равноценной замены при текущих ограничениях'); continue; }
         const sets = id === 'grip-close' ? 1 : intensity === 'easy' ? (chosen.length < 2 ? 2 : 1) :
-          intensity === 'medium' ? (chosen.length < 2 ? 3 : 2) : (chosen.length === 0 && p.minutes >= 45 ? 4 : p.minutes < 45 && (slot === 'split' || chosen.length === 3) ? 2 : 3);
+          intensity === 'medium' ? (chosen.length < 2 ? 3 : 2) : (chosen.length === 0 ? 4 : slot === 'split' || chosen.length === 3 ? 2 : 3);
         chosen.push(make(id,'work',slot,sets));
       }
-      const counts = chosen.map(()=>0);
-      for (let round=1;round<=4;round++) {
-        chosen.forEach((x,i)=>{
-          if (x.sets < round || counts[i] !== round-1) return;
-          counts[i]++;
-          if (estimate([...steps,...chosen.flatMap((y,j)=>expand(y,counts[j]))]) > limit) counts[i]--;
-        });
-      }
-      chosen.forEach((x,i)=>{
-        steps.push(...expand(x,counts[i]));
-        if (counts[i] < x.sets) missing.push(x.name+' · '+counts[i]+' из '+x.sets+' подходов в лимите');
-      });
+      const counts=chosen.map(x=>x.sets);
+      chosen.forEach((x,i)=>steps.push(...expand(x,counts[i])));
       if (chosen.some(x=>['self-row','sock-row','prone-w','prone-t'].includes(x.id))) warnings.push('Сопротивление для спины ограничено. Для измеримой прогрессии подтверди гантель или подходящую длинную резину.');
+      if (chosen.some(x=>x.id==='self-grip')) warnings.push('Хват без эспандера: лёгкое самосопротивление, не эквивалент 45 кг.');
       const hasVolume = counts.reduce((total,n)=>total+n,0) >= 4;
       if (p.program === 'hybrid' && hasVolume && day !== 1) {
         const id = gymSkill.find(usable);
         if (id) add(id,'skill',items[id].unit === 'sec' ? 25 : 6);
       }
-      if (hasVolume && (p.program === 'hybrid' && [1,4].includes(day) || p.minutes >= 45)) {
-        const ids = p.minutes >= 45 ? mobilityBlocks : day === 1 ? ['hip-active','hip-flexor'] : ['ham-active','ham-stretch'];
+      if (hasVolume && p.program === 'hybrid' && [1,4].includes(day)) {
+        const ids = day === 1 ? ['hip-active','hip-flexor'] : ['ham-active','ham-stretch'];
         for (const id of ids) add(id,'stretch',id.endsWith('active') ? 20 : 25);
       }
       if (hasVolume && p.program === 'hybrid' && day === 1) {
         const id = ['steps','shift'].find(usable);
         if (id) add(id,'skill',25);
       }
-      if (hasVolume && (p.cooldown ?? true) && p.minutes >= 30) add('cool-walk','recovery',60);
+      if (hasVolume && (p.cooldown ?? true) ) add('cool-walk','recovery',60);
       if (!steps.some(x=>x.block==='work')) {
-        warnings.push('Силовой стимул недоступен. Проверь ограничения и инвентарь или увеличь лимит. Восстановление можно выбрать отдельно.');
+        warnings.push('Силовой стимул недоступен. Проверь ограничения и инвентарь. Восстановление можно выбрать отдельно.');
         steps.length = 0;
       } else if (!hasVolume) {
         warnings.push('Доступен только короткий силовой блок. Проверь ограничения и оборудование, чтобы получить полный стимул.');
-      } else if (missing.length) warnings.push('Часть силовой работы недоступна. Проверь причины и при необходимости увеличь лимит или уточни инвентарь.');
+      } else if (missing.length) warnings.push('Часть силовой работы недоступна. Проверь причины и уточни инвентарь.');
     } else if (kind === 'skill') {
       add('march','warm',90);
       add('shoulder-roll','warm',45);
@@ -360,35 +350,34 @@ window.Training = (() => {
       const round = ['shadow','combo','jab','shift'].find(usable);
       if (round) {
         const duration = intensity === 'easy' ? 45 : intensity === 'hard' ? 90 : 60;
-        for (let n=Math.min(p.minutes < 20 ? 2 : 6,intensity === 'easy' ? 2 : intensity === 'medium' ? 4 : 6);n>0;n--) {
+        for (let n=(intensity === 'easy' ? 2 : intensity === 'medium' ? 4 : 6);n>0;n--) {
           if (add(round,'skill',duration,n)) break;
         }
       }
       if (p.program === 'hybrid') {
         if (day === 5) add('dead-bug','work',5,2);
-        for (const id of (day === 5 || p.minutes >= 45 ? mobilityBlocks : ['adductor-active','adductor-stretch'])) add(id,'stretch',25);
+        for (const id of (day === 5 ? mobilityBlocks : ['adductor-active','adductor-stretch'])) add(id,'stretch',25);
       }
       if (!steps.some(x=>x.block==='skill')) {
         warnings.push('Боксёрская техника недоступна при выбранных ограничениях.');
         steps.length=0;
       }
     } else {
-      add('cool-walk','warm',p.minutes < 20 ? 180 : 300);
+      add('cool-walk','warm',180);
       const ids = kind === 'mobility' && day === 0 ? ['shoulder-roll','wrist-roll','standing-turn','shoulder-stretch'] : mobilityBlocks;
       for (const id of ids) add(id,kind === 'recovery' ? 'recovery' : 'stretch',id.endsWith('active') ? 20 : cycle > 1 ? 30 : 20);
       if (kind === 'recovery' && !steps.some(x=>x.block==='recovery')) add('breathing','recovery',90);
       if (!steps.some(x=>x.block==='stretch' || x.block==='recovery')) steps.length=0;
     }
-    if (steps.length && limit-estimate(steps) >= 60) warnings.push('Остаток лимита свободен. Подходы, раунды и растяжка имеют ограниченный объём.');
     if (!steps.length && kind === 'mobility') warnings.push('Доступных движений нет. Проверь ограничения и пространство.');
-    return {release:'4.1',title:p.readiness === 'recovery' ? 'Восстановление по выбору' : scheduled[0],kind,
-      program:p.program,intensity,day,cycle,counts:p.readiness !== 'recovery' || isRecovery(scheduled),
-      missing,excluded,warnings,steps,limit};
+    return {release:'4.2',extra,title:p.readiness === 'recovery' ? 'Восстановление по выбору' : scheduled[0],kind,
+      program:p.program,intensity,day,cycle,counts:!extra && (p.readiness !== 'recovery' || isRecovery(scheduled)),
+      missing,excluded,warnings,steps,limit:null};
   }
 
-  function start(s, now = Date.now()) {
+  function start(s, now = Date.now(), requestedDay = null) {
     if (active(s)) return active(s);
-    const plan = build(s,now);
+    const plan = build(s,now,requestedDay);
     if (!plan.steps.length) return null;
     s.v4.active = {...plan, id:makeId(), date:dateKey(new Date(now)), started:stamp(now),
       cursor:0, phase:'prep', deadline:null, left:null, logs:[], note:''};
@@ -549,7 +538,7 @@ window.Training = (() => {
           }
           return [{...y,...one}];
         });
-        return {id,steps,over:Math.max(0,estimate(steps)-a.limit)};
+        return {id,steps,over:a.limit == null ? 0 : Math.max(0,estimate(steps)-a.limit)};
       });
     }
     if (a.phase !== 'prep' || !x?.slot || !own(slots,x.slot) || !items[x.id]) return [];

@@ -102,7 +102,8 @@ test('all programs, levels, days, equipment combinations and time limits produce
       for (let day=0;day<days.length;day++) {
         const plan=T.build(s,start);
         assert.equal(plan.day,day);
-        assert.ok(T.estimate(plan.steps)<=minutes*60,JSON.stringify({program,intensity,day,minutes,gear}));
+        assert.ok(T.estimate(plan.steps)>=0);
+        assert.deepEqual(plan.steps,T.build({...s,v4:{...s.v4,profile:{...s.v4.profile,minutes:minutes===10?130:10}}},start).steps);
         if (!plan.steps.length) assert.ok(plan.warnings.length);
         if (plan.kind === 'strength' && plan.steps.length) {
           const parts=T.breakdown(plan.steps);
@@ -326,7 +327,7 @@ test('weighted Hybrid Hard delivers meaningful work, explicit readiness and boun
     p.intensity='hard';
     p.minutes=130;
     const long=T.build(s,start);
-    assert.ok(long.steps.some(x=>x.block==='stretch'));
+    assert.deepEqual(long.steps,hard.steps);
     assert.ok(long.steps.filter(x=>x.block==='work').length<=13);
     assert.ok(T.estimate(long.steps)<3900);
     p.minutes=30;
@@ -365,3 +366,5 @@ test('calibration, substitutions and expired bilateral timer preserve prior logs
   assert.ok(T.work(side,start+40000));
   assert.equal(T.remaining(side,start+40000),30);
 });
+
+test('4.2 repeat preserves cycle',()=>{const s=T.migrate(null,start);s.v4.records=Array.from({length:4},(_,i)=>({program:'hybrid',finished:true,day:i,date:T.dateKey(new Date(start)),logs:[]}));const old=JSON.stringify(s.v4.records);const a=T.start(s,start,3);assert.equal(a.day,3);assert.equal(a.counts,false);a.cursor=a.steps.findIndex(x=>x.block==='work');T.work(a,start);T.mark(a,{value:a.steps[a.cursor].target},start);while(a.phase!=='summary')T.next(a,start,true);assert.ok(T.finish(s,true,start));assert.equal(T.position(s,'hybrid').day,4);assert.equal(JSON.stringify(s.v4.records.slice(0,4)),old);});

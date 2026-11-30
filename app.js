@@ -20,6 +20,7 @@
   const effort = ['', 'Легко', 'В самый раз', 'Тяжело'];
   const disciplines = Object.entries(T.programs).filter(([id]) => id !== 'hybrid');
   const filters = {q:'',tag:'',muscle:'',gear:'',level:''};
+  let selectedDay=null;
   let tab='home', state, seenRaw, saveBlocked=false, storageMessage='', waiting, registration, audio;
   let alternate = false, progressExercise = '';
 
@@ -73,9 +74,9 @@
       window.scrollTo(0,0);
       app.focus({preventScroll:true});
     }
-    app.innerHTML = ({home,workout,library,progress,profile,legacy})[tab]();
+    app.innerHTML = ({home,plan:sessionPreview,workout,library,progress,profile,legacy})[tab]();
     nav.innerHTML = tabs.map(([id,name]) => {
-      const selected = tab === id || tab === 'workout' && id === 'home' || tab === 'legacy' && id === 'progress';
+      const selected = tab === id || ['workout','plan'].includes(tab) && id === 'home' || tab === 'legacy' && id === 'progress';
       return action('tab',`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[id]}"/></svg>${name}`,
         selected ? 'nav-item selected' : 'nav-item',id,selected ? 'aria-current="page"' : '');
     }).join('');
@@ -91,40 +92,34 @@
     return `<section class="hero active-hero"><p class="eyebrow">ЗАНЯТИЕ СОХРАНЕНО</p><h1>${e(title(a))}</h1>
       <p>Шаг ${Math.min(a.cursor+1,a.steps.length)} из ${a.steps.length} · ${dateLabel(a.date)}</p>
       ${action('resume','Продолжить тренировку <span>↗</span>','primary full')}
-      ${!a.release ? action('restart-old','Сохранить и начать по плану 4.1','secondary full') : ''}</section>`;
+      ${!a.release ? action('restart-old','Сохранить и начать по новому плану','secondary full') : ''}</section>`;
   }
   function title(a) {
     return a.title || TrainingLegacy.plan[a.day]?.title || 'Тренировка прежней версии';
   }
-  function home() {
-    const p = T.profile(state), a = T.active(state), today = T.build(state);
-    const program = T.programs[p.program], last = state.weight.at(-1);
-    const completed = T.records(state).filter(r => r.finished);
-    const done = completed.length + Object.values(state.sessions).filter(r => r.finished).length;
-    const recent = completed.some(r => {
-      const elapsed = Date.now()-Date.parse(r.finishedAt || r.started);
-      return elapsed >= 0 && elapsed < 24*3600000;
-    });
-    const pending = Object.entries(state.sessions).filter(([,v]) => !v.finished && (v.started || Object.keys(v.sets).length || Object.keys(v.values).length))
-      .sort(([x],[y]) => y.localeCompare(x));
-    const selectedGear = Object.entries(C.equip).filter(([id]) => p.gear[id] && id !== 'body').map(([,label]) => label);
-    return `${a ? dashboardActive(a) : `<section class="hero">
-      <div class="hero-content"><p class="eyebrow">${e(program.name)} / ЦИКЛ ${today.cycle}</p>
-      <h1>${e(today.title)}</h1>${planSummary(today)}
-      ${today.steps.length ? action('begin','Начать тренировку <span>↗</span>','primary full') : ''}</div></section>
-      ${planDetails(today)}`}
-      ${recent && !a ? '<p class="callout">За последние сутки уже было занятие. При усталости выбери лёгкий режим или восстановление.</p>' : ''}
-      <section class="card line between"><span>${e(selectedGear.join(' · ') || (p.gear.body ? 'Собственный вес' : 'Инвентарь выключен'))}</span>
-      ${action('tab','Настроить занятие','secondary','profile')}</section>
-      <div class="stats"><section class="card"><small>Завершено занятий</small><strong>${done}</strong></section>
-      <section class="card"><small>Последний вес</small><strong>${last ? e(last.kg)+' <small>кг</small>' : '—'}</strong></section></div>
-      ${pending.length ? `<section class="card"><h2>Незавершённые занятия из дневника</h2>${pending.map(([d]) =>
-        `<div class="line between"><span>${dateLabel(d)} · ${e(T.legacyPlan(state,d).title)}</span>${action('legacy',a?'Открыть':'Продолжить','text',d)}</div>`).join('')}</section>` : ''}
-      <section class="card"><div class="line between"><h2>План цикла</h2>${pill('День '+(today.day+1)+' / '+program.days.length)}</div>
-      <ol class="route">${program.days.map(([name],i) => `<li ${i === today.day ? 'aria-current="step"' : ''}><span>${i < today.day?'✓':i+1}</span><b>${e(name)}</b></li>`).join('')}</ol></section>
-      <p class="muted safety-note">При боли, головокружении или недомогании остановись. Возвращайся к тренировке, когда восстановишься.</p>`;
+  function calendarStats(completed) {
+    const dates=new Set([...completed.map(r=>r.date),...Object.entries(state.sessions).filter(([,r])=>r.finished).map(([d])=>d)].filter(T.goodDate));
+    const today=new Date(), key=T.dateKey(today);let streak=0,d=new Date(today);
+    if(!dates.has(key))d.setDate(d.getDate()-1);while(dates.has(T.dateKey(d))){streak++;d.setDate(d.getDate()-1);}
+    const monday=new Date(today);monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
+    const week=Array.from({length:7},(_,i)=>{const x=new Date(monday);x.setDate(x.getDate()+i);const k=T.dateKey(x);return '<div class="calendar-day'+(dates.has(k)?' done':'')+(k===key?' today':'')+'"><small>'+['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][i]+'</small><b>'+x.getDate()+'</b><span>'+(dates.has(k)?'✓':'·')+'</span></div>';}).join('');
+    return '<section class="card calendar"><div class="line between"><h2>Твоя неделя</h2><small class="muted">Завершённые занятия</small></div><div class="calendar-grid">'+week+'</div><div class="calendar-stats"><div><small>Серия дней</small><strong>'+streak+'</strong></div><div><small>Дней с тренировками</small><strong>'+dates.size+'</strong></div><div><small>Всего занятий</small><strong>'+(completed.length+Object.values(state.sessions).filter(r=>r.finished).length)+'</strong></div></div></section>';
   }
-
+  function home() {
+    const p=T.profile(state),a=T.active(state),today=T.build(state),program=T.programs[p.program],completed=T.records(state).filter(r=>r.finished),last=state.weight.at(-1);
+    const pending=Object.entries(state.sessions).filter(([,v])=>!v.finished&&(v.started||Object.keys(v.sets).length||Object.keys(v.values).length)).sort(([x],[y])=>y.localeCompare(x));
+    const recent=completed.some(r=>{const elapsed=Date.now()-Date.parse(r.finishedAt||r.started);return elapsed>=0&&elapsed<24*3600000;});
+    return heading('ТВОЯ ПОДГОТОВКА','Тренировки')+calendarStats(completed)+
+      (a?dashboardActive(a):'<section class="hero"><div class="hero-content"><p class="eyebrow">'+e(program.name)+' · СЛЕДУЮЩЕЕ ЗАНЯТИЕ</p><h1>'+e(today.title)+'</h1><div class="hero-meta">'+pill('День '+(today.day+1)+' / '+program.days.length)+pill(T.levels[today.intensity].name)+pill('≈ '+T.minute(T.estimate(today.steps))+' мин')+'</div>'+action('choose-day','Открыть тренировку <span>↗</span>','primary full',today.day)+'</div></section>')+
+      (recent&&!a?'<p class="muted">За последние сутки уже было занятие. Учитывай восстановление.</p>':'')+
+      '<section class="card"><div class="line between"><h2>Цикл '+today.cycle+'</h2>'+action('tab','Настройки','text','profile')+'</div><div class="cycle-list">'+program.days.map(([name],i)=>{const current=i===today.day,past=i<today.day;return '<button type="button" class="cycle-row'+(current?' current':'')+'" data-act="choose-day" data-value="'+i+'"><span class="cycle-no">'+(past?'✓':i+1)+'</span><span class="cycle-name"><b>'+e(name)+'</b><small>'+(current?'Следующее':past?'Повторить':'Выбрать')+'</small></span><span aria-hidden="true">›</span></button>';}).join('')+'</div><p class="muted">Повтор или выбор другого дня не сдвигает основной цикл.</p></section>'+
+      '<section class="card line between"><span>Последний вес: <b>'+(last?e(last.kg)+' кг':'—')+'</b></span>'+action('tab','Дневник','text','progress')+'</section>'+
+      (pending.length?'<section class="card"><h2>Незавершённые старые занятия</h2>'+pending.map(([d])=>'<div class="line between"><span>'+dateLabel(d)+' · '+e(T.legacyPlan(state,d).title)+'</span>'+action('legacy',a?'Открыть':'Продолжить','text',d)+'</div>').join('')+'</section>':'');
+  }
+  function sessionPreview() {
+    const plan=T.build(state,Date.now(),selectedDay),a=T.active(state);
+    return action('tab','‹ Все тренировки','text','home')+'<section class="hero"><p class="eyebrow">'+e(T.programs[plan.program].name)+' · ДЕНЬ '+(plan.day+1)+'</p><h1>'+e(plan.title)+'</h1>'+planSummary(plan)+(plan.extra?'<p class="muted">Отдельное занятие. Основной цикл останется на текущем дне.</p>':'')+(a?action('resume','Продолжить активное занятие','primary full'):plan.steps.length?action('begin','Начать тренировку','primary full'):'<p class="callout">Нет доступного плана. Уточни условия и инвентарь.</p>')+'</section>'+planDetails(plan)+(a?'':plan.steps.length?action('begin','Начать тренировку','primary full'):'');
+  }
   function doseLabel(x) {
     const item = C.items[x.id];
     let load = item?.gear.map(g=>C.equip[g]).join(' + ') || '';
@@ -149,7 +144,7 @@
   function planSummary(plan) {
     const labels = {warm:'разминка',work:'работа',rest:'отдых',skill:'техника',stretch:'растяжка',recovery:'восстановление',setup:'переходы'};
     const mode = T.modeName[plan.kind]+(['skill','strength'].includes(plan.kind) ? ' · '+T.levels[plan.intensity].name : ' · мягкий темп');
-    return `<p><b>${e(mode)}</b> · ${plan.steps.filter(x=>x.block==='work').length} рабочих подходов · ${fmt(T.estimate(plan.steps))} из ${plan.limit/60} мин</p>
+    return `<p><b>${e(mode)}</b> · ${plan.steps.filter(x=>x.block==='work').length} рабочих подходов · ≈ ${T.minute(T.estimate(plan.steps))} мин</p>
       <p class="muted">${Object.entries(T.breakdown(plan.steps)).map(([k,v])=>labels[k]+' '+fmt(v)).join(' · ')}</p>`;
   }
   function planDetails(plan) {
@@ -162,7 +157,7 @@
         return grouped.length ? `<h3>${e(block==='work' ? 'Силовая работа' : label)}</h3><ul class="plan-list">${grouped.map(x=>`<li><b>${e(x.name)}</b> × ${x.count}<br><small>${e(doseLabel({...x,rest:0}))}${[...x.actualRests].some(Boolean) ? ' · паузы '+[...x.actualRests].filter(Boolean).sort((a,b)=>a-b).join(' / ')+' сек' : ''}</small>${x.progression ? `<br><small>${e(x.progression)}</small>` : ''}</li>`).join('')}</ul>` : '';
       }).join('')}
       ${plan.missing.length ? `<h3>Недостающая работа</h3><ul>${plan.missing.map(x=>`<li>${e(x)}</li>`).join('')}</ul>` : ''}
-      ${Object.keys(plan.excluded).length ? `<details><summary>Почему варианты исключены</summary><ul>${Object.entries(plan.excluded).map(([id,reasons])=>`<li>${e(C.items[id].name)} · ${e(reasons.join(', '))}</li>`).join('')}</ul></details>` : ''}
+      ${Object.keys(plan.excluded).length ? `<details><summary>Другие варианты и причины недоступности</summary><ul>${Object.entries(plan.excluded).map(([id,reasons])=>`<li>${e(C.items[id].name)} · ${e(reasons.join(', '))}</li>`).join('')}</ul></details>` : ''}
       </section>`;
   }
   const bandTypes = {loop:'длинная петля',tube:'трубка с ручками',flat:'плоская лента'};
@@ -401,31 +396,31 @@
     band:'Разрешает тягу и сгибания при совместимом типе длинной резины.',
     gripper:'Разрешает один подход на хват после проверки готовности и 48 ч отдыха.',
     bar:'Открывает варианты с турником в библиотеке. Автоплан оставляет их для отдельного выбора.',
-    parallettes:'Даёт низкую опору для подготовительных упражнений на гимнастических днях.',
-    support:'Открывает облегчённые отжимания от устойчивой опоры.',
+    parallettes:'Две низкие устойчивые гимнастические ручки на полу для упоров и подготовки к L-sit.',
+    support:'Прочная неподвижная скамья или стол. Поднимает руки выше пола для облегчённых отжиманий; помогает удерживать равновесие.',
     wall:'Открывает отжимания от стены и лёгкую работу лопаток.',
-    towel:'Открывает тягу с самосопротивлением и мягкий хват.',
+    towel:'Прочное полотенце для тяги с сопротивлением ног и работы хвата. Не подвешивайся на нём.',
   };
   const spaceFields = [
     ['quiet','Тихий режим','Исключает шумные варианты. Базовые планы уже собраны для квартиры.'],
     ['floor','Есть место на полу','Разрешает работу лёжа, на коленях и в упоре.'],
     ['steps','Есть место для коротких шагов','Разрешает перемещения, разножку и упражнения с опорой, требующей места.'],
     ['reach','Есть место вытянуть руки','Разрешает удары в воздух, жим вверх и широкие движения руками.'],
-    ['cooldown','Короткая заминка','Добавляет минуту спокойной ходьбы после силы, если позволяет лимит.'],
+    ['cooldown','Короткая заминка','Добавляет минуту спокойной ходьбы после силовой части.'],
   ];
   const hint = text => `<small class="muted setting-help">${e(text)}</small>`;
   const recommend = (key,label='Рекомендовать') => action('recommend',label,'text',key);
   function profile() {
     const candidate = profileDraft ? {...state,v4:{...state.v4,profile:profileDraft.v4.profile},settings:profileDraft.settings} : state;
     const p = T.profile(candidate), settings = {...T.backupDefaults,...candidate.settings};
-    const recommendedDose = p.program === 'hybrid' && p.intensity === 'medium' && p.minutes === 30;
+    const recommendedDose = p.program === 'hybrid' && p.intensity === 'medium';
     const select = (name,label,entries,value,help) => `<label>${label}<select name="${name}">${entries.map(([id,n])=>option(id,n,value)).join('')}</select>${hint(help)}</label>`;
     const gear = Object.entries(C.equip).map(([id,label]) => `<label class="gear"><span aria-hidden="true">${gearIcons[id]}</span><b>${e(label)}</b>
       <input name="gear-${id}" type="checkbox" ${p.gear[id]?'checked':''}>${hint(gearHelp[id])}</label>`).join('');
     return heading('НАСТРОЙКИ','Профиль')+`<form data-form="profile" id="profile-form">
       <section class="card"><h2>Назначение</h2>
-      <p>Рекомендуемый профиль для Hybrid · 30 мин · средняя нагрузка. Проверь наличие коврика, двух гантелей по 5 кг, тип длинной резины 10 кг и кистевой эспандер 45 кг. Отметь подтверждённый инвентарь вручную.</p>
-      <p><b>${recommendedDose ? 'Рекомендуемые направление, лимит и интенсивность' : 'Пользовательское назначение'}</b></p>
+      <p>Рекомендуемый профиль: Hybrid, средняя нагрузка. Время рассчитывается по упражнениям и отдыху. Проверь наличие коврика, двух гантелей по 5 кг, тип длинной резины 10 кг и кистевой эспандер 45 кг. Отметь подтверждённый инвентарь вручную.</p>
+      <p><b>${recommendedDose ? 'Рекомендуемые направление и интенсивность' : 'Пользовательское назначение'}</b></p>
       ${recommend('all','Рекомендуемые настройки')}
       ${select('program','Направление',Object.entries(T.programs).map(([k,v])=>[k,v.name]),p.program,
         'Hybrid сочетает силу, бокс и подготовку к шпагату. Масса ставит силу первой, Бокс — технику, Гимнастика — опоры, Корпус — устойчивость, Мобильность — диапазон движения. Прогресс циклов хранится отдельно.')}
@@ -436,10 +431,7 @@
       ${select('readiness','Готовность',[['ready','Готов к нагрузке'],['tired','Есть усталость'],['recovery','Выбираю восстановление']],p.readiness,
         'Усталость показывает предупреждение. Восстановление по выбору ставит мягкие движения и сохраняет позицию цикла, кроме запланированного дня восстановления.')}
       ${recommend('readiness')}
-      <label>Лимит времени, мин<input type="number" name="minutes" min="10" max="130" inputmode="numeric" required value="${p.minutes}">
-      ${hint('Введи любое целое от 10 до 130 или выбери готовое значение. Длинный лимит оставляет место для отдыха, техники и растяжки при ограниченном числе подходов.')}</label>
-      <div class="segmented duration-presets">${[20,30,45,60,90,130].map(n=>action('duration',n+' мин',p.minutes===n?'selected':'',n)).join('')}</div>
-      ${recommend('minutes')}
+      <p class="muted">Ориентировочное время рассчитывается для каждого занятия. Подходы не сокращаются ради 30 минут. Если времени мало, сохрани тренировку и продолжи позже.</p>
       ${select('level','Уровень техники',[[1,'Осваиваю движения'],[2,'Базовая техника освоена']],p.level,
         'Уровень влияет на боксерские комбинации, баланс и гимнастическую опору. Обычные силовые упражнения доступны на обоих уровнях.')}
       ${recommend('level')}
@@ -467,7 +459,7 @@
       ${Object.entries(limits).map(([id,n])=>`<label class="check"><input type="checkbox" name="avoid" value="${id}" ${p.avoid.includes(id)?'checked':''}> ${n}</label>`).join('')}</fieldset></section>
       <section class="card"><h2>Отдых и дневник</h2>
       ${select('rest','Силовой отдых',[...new Set([60,75,90,120,150,180,Number(settings.rest)])].filter(Number.isFinite).sort((a,b)=>a-b).map(n=>[n,n+' сек']),Number(settings.rest),
-        'Задаёт паузу между подходами. Минимум 60 сек, в жёстком режиме 90. Более длинные паузы могут уменьшить число подходов в лимите.')}${recommend('rest')}
+        'Задаёт паузу между подходами. Минимум 60 сек, в жёстком режиме 90. Более длинные паузы увеличивают длительность, но не сокращают подходы.')}${recommend('rest')}
       <label>Цель веса тела, кг<input type="number" name="goal" min="20" max="300" step="0.1" value="${e(settings.goal)}">
       ${hint('Используется в графике дневника. Записи текущего веса также служат для наблюдения за динамикой. Оба значения оставляют нагрузку прежней: масса тела сама по себе не определяет силу.')}</label>
       <label class="check"><input type="checkbox" name="sound" ${settings.sound?'checked':''}> Звуковой сигнал и вибрация</label>
@@ -506,10 +498,10 @@
     p.gear = Object.fromEntries(Object.keys(C.equip).map(id=>[id,data.has('gear-'+id)]));
     p.weights = weights;
     for (const k of ['quiet','floor','steps','reach','gripReady','cooldown']) p[k]=data.has(k);
-    for (const k of ['level','minutes','bandKg','gripperKg']) p[k]=Number(data.get(k));
+    for (const k of ['level','bandKg','gripperKg']) p[k]=Number(data.get(k));
     for (const k of ['additional','bandType','program','intensity','readiness']) if (data.has(k)) p[k]=String(data.get(k));
     p.pushupCapacity = data.get('pushupCapacity') ? Number(data.get('pushupCapacity')) : null;
-    if (!Number.isInteger(p.minutes) || p.minutes < 10 || p.minutes > 130 || (p.pushupCapacity != null &&
+    if ((p.pushupCapacity != null &&
       (!Number.isInteger(p.pushupCapacity) || p.pushupCapacity < 0 || p.pushupCapacity > 100)) ||
       !(p.bandKg > 0 && p.bandKg <= 100) || !(p.gripperKg > 0 && p.gripperKg <= 200)) return null;
     p.avoid = data.getAll('avoid');
@@ -529,7 +521,7 @@
     const recommended = {program:'hybrid',intensity:'medium',minutes:30,weights:[5,5],bandKg:10,gripperKg:45,gripReady:false,
       level:1,readiness:'ready',pushupCapacity:null,quiet:true,floor:true,steps:true,reach:true,cooldown:true,rest:60,sound:true};
     const space = ['quiet','floor','steps','reach','cooldown'];
-    const keys = key === 'all' ? ['program','intensity','minutes','weights','bandKg','gripperKg','gripReady',...space] : key === 'space' ? space : [key];
+    const keys = key === 'all' ? ['program','intensity','weights','bandKg','gripperKg','gripReady',...space] : key === 'space' ? space : [key];
     for (const name of keys) {
       if (key === 'all' && (['floor','steps','reach'].includes(name) && p[name] === false
         || ({weights:p.gear?.dumbbell,bandKg:p.gear?.band,gripperKg:p.gear?.gripper})[name])) continue;
@@ -650,9 +642,10 @@
     const go = fn => { if (change(fn)) paint(); };
     switch (act) {
     case 'tab': alternate=false; paint(value); break;
+    case 'choose-day': selectedDay=Number(value); paint('plan'); break;
     case 'begin':
-      if (T.build(state).intensity === 'hard' && !confirm('Оставляй 1–2 правильных повторения в запасе. При боли или головокружении остановись. Начать?')) return;
-      if (change(s => T.start(s) || false)) { unlock(); paint('workout'); }
+      if (T.build(state,Date.now(),tab==='plan'?selectedDay:null).intensity === 'hard' && !confirm('Оставляй 1–2 правильных повторения в запасе. При боли или головокружении остановись. Начать?')) return;
+      if (change(s => T.start(s,Date.now(),tab==='plan'?selectedDay:null) || false)) { unlock(); paint('workout'); }
       break;
     case 'recommend': setRecommendation(value); break;
     case 'duration':
@@ -663,7 +656,7 @@
     case 'restart-old': {
       if (!a || a.release || !confirm('Сохранить прежнее занятие как незавершённое и начать новый план?')) break;
       if (change(s=>T.finish(s,false) && !!T.start(s))) { unlock(); paint('workout'); }
-      else if (!storageMessage) announce('Сначала настрой доступный план 4.1.');
+      else if (!storageMessage) announce('Сначала настрой доступный план.');
       break;
     }
     case 'resume': unlock(); paint('workout'); tick(); break;
