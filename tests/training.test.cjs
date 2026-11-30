@@ -1,0 +1,300 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync,existsSync} = require('node:fs');
+const {resolve} = require('node:path');
+const vm = require('node:vm');
+
+global.window = global;
+require('../legacy.js');
+require('../catalog.js');
+require('../training.js');
+require('../poses.js');
+const T = Training, C = TrainingCatalog;
+const start = new Date(2026,10,30,23,58).getTime();
+const v1 = {
+  start:'2026-11-23', weight:[{date:'2026-11-23',kg:63.2},{date:'2026-11-24',kg:63.4}],
+  sessions:{'2026-11-23':{sets:{'0:0':true,'-1:0':true}, values:{0:'11 / 5 кг'}, note:'Сохранить', finished:false, started:'2026-11-23T09:12:00.000Z'},
+    '2026-11-24':{sets:{'1:1':true}, values:{1:'10 повторов'}, note:'Архив', finished:true}},
+  settings:{sound:false,rest:45,goal:68,unknown:'Сохранить'}, unknown:['legacy'],
+};
+const oldActive = {
+  id:'v3-1', day:2, cycle:1, mode:'medium', date:T.dateKey(new Date(start)), started:new Date(start).toISOString(),
+  phase:'rest', cursor:0, deadline:start+60_000, left:60, restSeconds:60, note:'Незавершённая',
+  logs:[{name:'Тестовый подход',rep:'12',cursor:0,at:new Date(start).toISOString()}],
+  steps:[{name:'Боксёрская стойка',seconds:60,group:'Основная часть',set:1,total:1},
+    {name:'Джеб',seconds:30,group:'Основная часть',set:1,total:1}],
+};
+const v2 = {...v1,v2:{records:[{...oldActive,phase:'summary',finished:true}],active:null}};
+const v3 = {...v2,settings:{...v2.settings,mode:'hard'},v2:{...v2.v2,active:oldActive}};
+
+test('v1, v2, v3 and v4 migration preserves every archived property and active payload', () => {
+  for (const fixture of [v1,v2,v3]) {
+    const migrated = T.migrate(fixture,start);
+    for (const name of Object.keys(fixture)) assert.deepEqual(migrated[name],fixture[name]);
+    assert.equal(migrated.v4.version,4);
+    assert.equal(T.profile(migrated).program,'hybrid');
+    assert.deepEqual(T.migrate(migrated,start),migrated);
+  }
+  assert.equal(T.profile(T.migrate(v3)).intensity,'hard');
+  assert.equal(T.key,'quiet-training-v1');
+  assert.throws(() => T.migrate({...v1,weight:[{date:'2026-02-31',kg:63}]}));
+  assert.throws(() => T.migrate({...v1,v4:{version:5}}));
+});
+
+test('unfinished date-based workout resumes exactly the unmarked legacy rows', () => {
+  const state=T.migrate(v1,start), date='2026-11-23';
+  const plan=T.legacyPlan(state,date);
+  const a=T.resumeLegacy(state,date,start);
+  assert.deepEqual(a.steps,plan.steps.filter(x=>!x.checked));
+  assert.equal(a.started,v1.sessions[date].started);
+  assert.equal(a.steps.filter(x=>x.i===0).length,1);
+  assert.deepEqual(state.sessions,v1.sessions);
+  while (a.phase!=='summary') {
+    const x=a.steps[a.cursor];
+    assert.ok(T.work(a,start));
+    assert.ok(T.mark(a,{value:x.target},start));
+    if (a.phase==='rest') T.next(a,start,true);
+  }
+  assert.ok(T.finish(state,true,start));
+  assert.equal(state.sessions[date].finished,true);
+  assert.match(state.sessions[date].values[0],/^11 \/ 5 кг/);
+  assert.deepEqual(state.sessions['2026-11-24'],v1.sessions['2026-11-24']);
+});
+
+test('old guided session keeps rest, cursor and plan across profile changes and round-trip', () => {
+  const state=T.migrate(v3,start);
+  state.v4.profile.program='core';
+  state.v4.profile.gear.body=false;
+  assert.deepEqual(T.start(state,start),oldActive);
+  const read=T.migrate(JSON.parse(JSON.stringify(state)),start+600_000);
+  const a=T.active(read);
+  assert.deepEqual(a,oldActive);
+  assert.equal(T.remaining(a,start+600_000),0);
+  assert.ok(T.expire(a,start+600_000));
+  assert.equal(a.phase,'rest');
+  assert.ok(T.next(a,start+600_000));
+  assert.ok(T.work(a,start+600_000));
+  assert.ok(T.mark(a,{value:27},start+630_000));
+  assert.ok(T.finish(read,true,start+630_000));
+  assert.equal(read.v2.active,null);
+  assert.equal(read.v2.records.at(-1).id,oldActive.id);
+  assert.equal(read.v2.records.at(-1).logs[1].actualSeconds,27);
+  assert.deepEqual(read.v2.records[0],v3.v2.records[0]);
+});
+
+const gearCases = [
+  {}, {gear:{body:true,dumbbell:true},weights:[5]}, {gear:{body:true,dumbbell:true},weights:[5,7]},
+  {gear:{body:true,dumbbell:true,mat:true},weights:[5,5],level:2},
+  {gear:{body:true,band:true},bandType:'tube',level:2},
+  {gear:{body:true,band:true},bandType:'flat',level:2},
+  {gear:{body:true,gripper:true},gripReady:false,level:2},
+  {gear:{body:true,gripper:true,wall:true},gripReady:true,level:2},
+  {gear:{body:true,support:true,wall:true,band:true,mat:true,bar:true,parallettes:true,dumbbell:true,gripper:true},gripReady:true,level:2},
+  {floor:false,steps:false,reach:false}, {avoid:['wrist','shoulder','knee','back','balance']}, {gear:{body:false}},
+];
+test('all programs, levels, days, equipment combinations and time limits produce valid plans', () => {
+  let count = 0;
+  for (const [program,{days}] of Object.entries(T.programs)) {
+    for (const intensity of Object.keys(T.levels)) for (const gear of gearCases) for (const minutes of [10,20,30]) {
+      const s=T.migrate(null,start);
+      Object.assign(s.v4.profile,{...gear,program,intensity,minutes});
+      const p=T.profile(s);
+      for (let day=0;day<days.length;day++) {
+        const plan=T.build(s,start);
+        assert.equal(plan.day,day);
+        assert.ok(T.estimate(plan.steps)<=minutes*60,JSON.stringify({program,intensity,day,minutes,gear}));
+        assert.ok(plan.steps.length>0);
+        for (const step of plan.steps) {
+          const x=C.items[step.id];
+          assert.ok(T.available(x,p,start));
+          assert.ok(Number.isInteger(step.target) && step.target>0);
+          assert.ok(TrainingPoses.count(x.pose)>=2,step.id+' needs two distinct frames');
+          if (x.family==='box') assert.ok(x.gear.every(g=>g==='body'));
+          if (step.seconds && step.sides) assert.equal(step.seconds,step.target*2);
+        }
+        s.v4.records.push({program,finished:true,logs:[]});
+        count++;
+      }
+    }
+  }
+  assert.equal(count,2808);
+});
+
+test('Hybrid covers four strength days, boxing, gym, core and recovery with a body-weight profile', () => {
+  const s=T.migrate(null,start), cycle=[];
+  for (let day=0;day<7;day++) {
+    cycle.push(T.build(s,start));
+    s.v4.records.push({program:'hybrid',finished:true,logs:[]});
+  }
+  const has = (plan,f) => plan.steps.some(x=>x.group==='Основная часть' && f(C.items[x.id]));
+  assert.equal(cycle.filter(p=>has(p,x=>x.tags.includes('strength'))).length,4);
+  assert.equal(cycle.filter(p=>has(p,x=>x.family==='box')).length,3);
+  assert.ok(cycle.some(p=>has(p,x=>x.family==='support')));
+  assert.ok(cycle.some(p=>has(p,x=>x.family==='core')));
+  assert.ok(cycle[6].steps.some(x=>x.group==='Восстановление'));
+  s.v4.profile.program='boxing';
+  assert.equal(T.build(s,start).day,0);
+  s.v4.profile.program='hybrid';
+  assert.equal(T.build(s,start).cycle,2);
+  s.v4.profile.readiness='recovery';
+  assert.equal(T.build(s,start).intensity,'easy');
+  assert.equal(T.build(s,start).counts,false);
+});
+
+test('45 kg gripper is opt-in, only used for grip and gets a 48-hour recovery window', () => {
+  const s=T.migrate(null,start);
+  s.v4.profile.level=2;
+  s.v4.profile.gear.gripper=true;
+  s.v4.records=[0,1,2].map(()=>({program:'hybrid',finished:true,logs:[]}));
+  const build=now=>T.build(s,now).steps;
+  assert.ok(build(start).some(x=>x.id==='finger-open'));
+  s.v4.profile.gripReady=true;
+  const steps=build(start), grips=steps.filter(x=>x.id==='grip-close');
+  assert.equal(grips.length,1);
+  assert.equal(grips[0].kg,45);
+  assert.equal(grips[0].target,4);
+  assert.ok(!steps.some(x=>x.id==='band-row'));
+  s.v4.records[0].logs=[{id:'grip-close',at:new Date(start).toISOString(),skipped:false}];
+  assert.ok(!build(start+24*3600000).some(x=>x.id==='grip-close'));
+  assert.ok(build(start+48*3600000).some(x=>x.id==='grip-close'));
+});
+
+test('rest uses deadlines within and between exercises, pauses, extends, and requires a tap', () => {
+  const a={cursor:0,phase:'prep',steps:[
+    {id:'squat',target:8,rest:60},{id:'squat',target:8,rest:60},{id:'calf',target:10,rest:60}],logs:[]};
+  assert.ok(T.work(a,start));
+  assert.ok(!T.mark(a,{value:0},start));
+  assert.ok(T.mark(a,{value:8},start));
+  assert.equal(a.deadline,start+60000);
+  assert.equal(T.next(a,start),false);
+  assert.ok(T.toggleTimer(a,start+19000));
+  assert.equal(T.remaining(a,start+180_000),41);
+  assert.ok(T.extend(a,15,start+180_000));
+  assert.equal(T.remaining(a,start+180_000),56);
+  assert.ok(T.extend(a,30,start+180_000));
+  assert.equal(T.remaining(a,start+180_000),86);
+  assert.ok(T.expire(a,start+20*60_000));
+  assert.equal(T.remaining(a,start+20*60_000),0);
+  assert.equal(a.phase,'rest');
+  assert.ok(T.next(a,start+20*60_000));
+  assert.equal(a.cursor,1);
+  assert.ok(T.work(a,start+1200000));
+  assert.ok(T.mark(a,{value:7},start+1200000));
+  assert.equal(a.phase,'rest');
+  assert.ok(T.next(a,start+1200000,true));
+  assert.equal(a.steps[a.cursor].id,'calf');
+});
+
+test('finish across midnight and repeat twice on the same date without collision', () => {
+  const state = T.migrate(null,start);
+  const end = start+12*60000;
+  const repeat = [start,end,end+60000].map(now => {
+    const a=T.start(state,now);
+    assert.ok(T.work(a,now));
+    a.cursor=a.steps.findIndex(x=>x.group==='Основная часть');
+    const step=a.steps[a.cursor];
+    assert.ok(T.mark(a,{value:step.target,technique:true,effort:'Легко'},now));
+    while (a.phase!=='summary') assert.ok(T.next(a,now,true));
+    assert.ok(T.finish(state,true,now===start ? end : now+30_000));
+    return a;
+  });
+  assert.equal(new Set(repeat.map(x=>x.id)).size,3);
+  assert.notEqual(repeat[0].date,repeat[1].date);
+  assert.equal(repeat[1].date,repeat[2].date);
+  assert.equal(T.position(state,'hybrid').day,3);
+  assert.deepEqual(T.migrate(JSON.parse(JSON.stringify(state))),JSON.parse(JSON.stringify(state)));
+  assert.equal(T.start(state,start-86400000).date,T.dateKey(new Date(start-86400000)));
+});
+
+test('prescription progresses from good logged technique and offers eligible replacements', () => {
+  const s=T.migrate(null,start);
+  const first=T.build(s,start).steps.find(x=>x.id==='knee-push');
+  s.v4.records.push({program:'boxing',finished:true,logs:[{id:first.id,rep:first.target,kg:null,technique:true,effort:'Легко',target:first.target}]});
+  let a=T.start(s,start);
+  const i=a.steps.findIndex(x=>x.id===first.id);
+  assert.equal(a.steps[i].target,first.target+1);
+  a.cursor=i;
+  s.v4.profile.gear.wall=true;
+  const replacement=T.alternatives(s,a,start).find(x=>x.id==='wall-push');
+  assert.ok(replacement);
+  assert.equal(replacement.steps[i].id,'wall-push');
+  assert.deepEqual(replacement.steps.slice(0,i),a.steps.slice(0,i));
+  assert.equal(a.steps[i].id,first.id);
+  assert.deepEqual(T.start(s,start+1000).steps,a.steps);
+});
+
+test('catalog IDs, gear, references and all app assets resolve locally', () => {
+  const entries=Object.values(C.items);
+  assert.ok(entries.length>=90 && entries.length<=120,entries.length);
+  assert.equal(new Set(entries.map(x=>x.name)).size,entries.length);
+  for (const x of entries) {
+    assert.equal(C.items[x.id],x);
+    assert.ok(x.steps.length>0 && x.setup && x.error && x.breathing,x.id);
+    assert.ok(x.gear.every(g=>C.equip[g]),x.id);
+    assert.ok(!x.source || new URL(C.links[x.source][1]).protocol==='https:');
+  }
+  const root=resolve(__dirname,'..');
+  const manifest=JSON.parse(readFileSync(resolve(root,'manifest.webmanifest')));
+  assert.deepEqual([manifest.id,manifest.scope,manifest.start_url],['./','./','./']);
+  assert.deepEqual(manifest.icons.map(x=>x.src),['icon-192.png','icon-512.png']);
+  const html=readFileSync(resolve(root,'index.html'),'utf8');
+  for (const [,file] of html.matchAll(/(?:src|href)="\.\/(.*?)"/g)) {
+    if (!file.endsWith('.png')) assert.ok(existsSync(resolve(root,file)),file);
+  }
+});
+
+test('procedural model renders distinct frames offline with an SVG fallback', () => {
+  const poses=new Set(Object.values(C.items).map(x=>x.pose).filter(Boolean));
+  for (const id of poses) {
+    const render = (frame,view=0,mirror=false) => {
+      let svg;
+      const canvas={width:640,height:390,getContext:()=>null,insertAdjacentHTML:(_,html)=>{svg=html;}};
+      assert.equal(TrainingPoses.render(canvas,id,frame,view,mirror),true);
+      assert.ok(canvas.hidden);
+      assert.ok((svg.match(/<polygon /g) || []).length>100,id);
+      assert.ok(!/NaN|Infinity/.test(svg),id);
+      return svg;
+    };
+    const first=render(0);
+    assert.notEqual(render(1),first,id+' movement');
+    assert.notEqual(render(1,2,true),render(1),id+' camera and mirror');
+  }
+});
+
+test('worker installation tolerates missing PNGs, waits for activation, isolates cache and serves offline', async () => {
+  const listeners={}, content=new Map(), deleted=[];
+  let activated=0, claimed=0, online=true;
+  class Request { constructor(href,options) { this.url=String(href); this.method='GET'; this.mode=options?.mode; } }
+  const cache={
+    addAll:async reqs => { for (const r of reqs) content.set(r.url,{cached:r.url}); },
+    add:async () => { throw Error('Optional PNG missing'); },
+    match:async url => content.get(url),
+  };
+  const context={
+    self:{registration:{scope:'https://example.test/training/'},addEventListener:(type,handler)=>listeners[type]=handler,
+      skipWaiting:async()=>activated++, clients:{claim:async()=>claimed++}},
+    caches:{open:async()=>cache,match:async()=>null,keys:async()=>['training-60-65-v3-0-2','other'],
+      delete:async key=>deleted.push(key)},
+    URL,Request,fetch:async()=>{if (!online) throw Error('Offline');},
+  };
+  vm.runInNewContext(readFileSync(resolve(__dirname,'../sw.js'),'utf8'),context);
+  async function trigger(event,data={}) {
+    let result;
+    listeners[event]({...data,waitUntil:p=>result=p,respondWith:p=>result=p});
+    return result;
+  }
+  await trigger('install');
+  assert.equal(activated,0);
+  assert.equal(content.size,8);
+  await trigger('message',{data:{type:'ACTIVATE'}});
+  assert.equal(activated,1);
+  await trigger('activate');
+  assert.equal(claimed,1);
+  assert.deepEqual(deleted,['training-60-65-v3-0-2']);
+  online=false;
+  assert.equal((await trigger('fetch',{request:new Request('https://example.test/training/',{mode:'navigate'})})).cached,
+    'https://example.test/training/index.html');
+  assert.equal((await trigger('fetch',{request:new Request('https://example.test/training/app.js')})).cached,
+    'https://example.test/training/app.js');
+  assert.equal(await trigger('fetch',{request:new Request('https://example.test/unrelated/')}),undefined);
+});

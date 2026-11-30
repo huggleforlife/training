@@ -1,0 +1,28 @@
+# Training 4.0 · локальный QA
+
+## Что прошло
+
+- `node --test tests/training.test.cjs tests/ui.test.cjs` — 15 проверок. Миграция v1/v2/v3 и повторное чтение v4, восстановление обоих форматов незавершённой тренировки, исходные вес и история, импорт, экспорт и откат.
+- Генератор проверен на 2 808 комбинациях дней, направлений, интенсивностей, инвентаря, ограничений и лимитов 10, 20 и 30 минут. Проверены доступность инвентаря, точные назначения, покрытие дисциплин, замены и отдельный 48-часовой интервал между назначениями кистевого эспандера.
+- Проверены завершение после полуночи, повторные старты в один календарный день, смена даты и программы, отдых между подходами и упражнениями, пауза, +15/+30 секунд, возврат после 20 минут и ручной переход.
+- UI-проверки запускают реальные скрипты приложения с тестовыми DOM и localStorage. Покрыты главная, профиль, поиск, вес, экран упражнения и отдыха, возобновление, резервные копии. Тест service worker проверяет установку без PNG, ожидающее обновление и выдачу офлайн-оболочки.
+- Тест рендера строит исходный и следующий SVG-кадры для каждой модели и проверяет изменение кадра, ракурса и зеркального отображения.
+- `node --check` прошёл для `app.js`, `catalog.js`, `legacy.js`, `poses.js`, `sw.js`, `training.js` и всех четырёх файлов `tests/*.cjs`.
+
+## Что осталось проверить
+
+- `node tests/serve.cjs` запустил локальный сервер. `node tests/browser.cjs` и повторный запуск с `TRAINING_CHROME=C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe` остановились до начала проверки экранов. Установленные Chrome и Edge завершали GPU-процесс с ошибкой доступа. Браузерные MCP-вызовы отклонила политика одобрения. Поэтому нет скриншотов 390×844, проверки раскладки, реального обновления и офлайна PWA в браузере, WebKit и физического iPhone.
+- Модели с 2–3 кадрами есть у упражнений нового генератора. Требуется визуальный просмотр и сверка анатомии, опоры и траекторий для всех поз. Часть карточек расширенной библиотеки и прежнего плана пока только текстовая. Турник, паралетсы и полотенце представлены в библиотеке, коврик отмечается в профиле.
+- Для части из 104 карточек указаны источники семейства движений. Требуется сверить каждый вариант, отдельно проверить нагрузку кистевого эспандера, расширить список прямых видео и воспроизвести сами ролики. Часть лёгких силовых дней с одним собственным весом занимает меньше 20 минут. План сохраняет отдых и лимит времени.
+- Исходные PNG отсутствуют в рабочей копии. Их ссылки сохранены. Установку с иконками нужно проверить в копии с исходными файлами.
+
+## Источники и визуальные материалы
+
+- Общие принципы программы и силовой нагрузки. [ACSM 2026](https://acsm.org/resistance-training-guidelines-update-2026/), [полный обзор](https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/).
+- Страницы с видеодемонстрациями и текстом техники открывались для приседания, тяги гантели, тяги длинной трубки и скручивания. [Mayo Clinic · приседание](https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/squat/vid-20084663), [тяга гантели](https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/bent-over-row/vid-20084680), [тяга трубки](https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/bent-over-row/vid-20084668), [скручивание](https://www.mayoclinic.org/healthy-lifestyle/fitness/multimedia/abdominal-crunch/vid-20084664).
+- Страницы техники корпуса и опоры. [ACE · птица-собака](https://www.acefitness.org/resources/everyone/exercise-library/14/bird-dog/), [ягодичный мостик](https://www.acefitness.org/resources/everyone/exercise-library/49/glute-bridge/), [планка](https://www.acefitness.org/resources/everyone/exercise-library/32/front-plank/), [движение лопаток](https://www.acefitness.org/resources/everyone/exercise-library/259/ckc-parascapular-exercises/).
+- Домашнее задание по бою с тенью и материал о перемещениях. Перейденная по ссылке демонстрация джеба не проверена при воспроизведении. [England Boxing · бой с тенью](https://www.englandboxing.org/news_articles/shadow-boxing-drills-with-mick-driscoll/), [руководство тренера](https://www.englandboxing.org/wp-content/uploads/2022/03/EB_Boxing-Coaching-Handbook-Part-1_v8-002.pdf).
+- Общая разминка, мягкое движение пальцев и рекомендации по набору веса. Источник про пальцы не определяет дозировку для 45 кг. [NHS · разминка](https://www.nhs.uk/live-well/exercise/strength-and-resistance/body-blast-warm-up/), [движение пальцев](https://www.gatesheadhealth.nhs.uk/resources/hand-finger-function-exercises/), [набор веса](https://www.nhs.uk/live-well/healthy-weight/managing-your-weight/healthy-ways-to-gain-weight/).
+- Страницы British Gymnastics открылись без содержимого статей, видеобиблиотека не ответила. Индивидуальная сверка по этим материалам осталась открыта. [Упражнения дома](https://www.british-gymnastics.org/articles/five-gymnastics-fitness-challenges-to-try-at-home), [безопасность](https://www.british-gymnastics.org/health-and-safety), [видеобиблиотека](https://video-vault.british-gymnastics.org/channel/Learning%2B%26%2BDevelopment/347357682).
+- Материалы интерфейса и 3D-геометрия процедурные и созданы для проекта в `poses.js`. Сторонние файлы изображений и видео не добавлялись. Применяются условия проекта. Новая лицензия не назначалась.
+- Для сверки сценариев интерфейса просмотрены публичные описания дневника подходов и отдыха, профиля оборудования, готовых программ и фильтров библиотеки. [Hevy](https://www.hevyapp.com/), [Fitbod](https://help.fitbod.me/hc/en-us/sections/360001078993-How-Fitbod-Works), [Nike Training Club](https://www.nike.com/ntc-app), [Calisteniapp](https://calisteniapp.com/).
