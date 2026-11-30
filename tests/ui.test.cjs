@@ -9,7 +9,8 @@ const key = 'quiet-training-v1';
 function ui(initial={}) {
   const storage = new Map(Object.entries(initial));
   const handlers = new Map(), fields = {}, dispatched=[];
-  let headline = '';
+  let headline = '', now = Date.now(), tick;
+  class TestDate extends Date { static now() { return now; } }
   const app = {
     get innerHTML() { return headline; },
     set innerHTML(html) { headline=html; },
@@ -23,7 +24,7 @@ function ui(initial={}) {
       getElementById:()=>null, addEventListener:(event,fn)=>handlers.set(event,fn),
       createElement:()=>({click(){dispatched.push(this.download);}}), body:{classList:{toggle(){}}},
     },
-    setInterval:()=>1, setTimeout:()=>1, scrollTo(){}, addEventListener(){}, confirm:()=>true,
+    Date:TestDate, setInterval:fn=>{ tick=fn; return 1; }, setTimeout:()=>1, scrollTo(){}, addEventListener(){}, confirm:()=>true,
     Blob, URL:{createObjectURL:blob=>{dispatched.push(blob);return 'blob:test';},revokeObjectURL(){}},
     FormData:class {constructor(form){return form.fields;}},
   });
@@ -38,6 +39,7 @@ function ui(initial={}) {
     change:target=>handlers.get('change')({target:{dataset:{},hasAttribute:()=>false,...target}}),
     submit:(name,fields)=>handlers.get('submit')({target:{dataset:{form:name},fields},preventDefault(){}}),
     saved:()=>JSON.parse(storage.get(key)),
+    elapse:ms=>{ now+=ms; tick(); },
   };
 }
 
@@ -65,7 +67,7 @@ test('UI renders all tabs, filters the library, edits weight and saves a workout
   assert.equal(x.saved().v4.profile.gear.gripper,true);
   assert.equal(x.saved().v4.profile.gripReady,false);
   x.click('tab','library');
-  assert.match(x.app.innerHTML,/Найдено упражнений · 104/);
+  assert.match(x.app.innerHTML,/Найдено упражнений · 114/);
   x.fields['#library-items']={};
   x.input({filter:'q'},'кистевого эспандера');
   assert.match(x.fields['#library-items'].innerHTML,/Найдено упражнений · 1</);
@@ -76,19 +78,27 @@ test('UI renders all tabs, filters the library, edits weight and saves a workout
   x.click('tab','home');
   x.click('begin');
   for (let i=0;i<3;i++) x.click('skip');
-  assert.match(x.app.innerHTML,/Движение лопаток на четвереньках/);
-  assert.match(x.app.innerHTML,/canvas[^>]+data-pose="scapular"/);
+  assert.match(x.app.innerHTML,/Отжимания с колен/);
+  assert.match(x.app.innerHTML,/canvas[^>]+data-pose="knee-push"/);
   x.click('work');
   const a = x.saved().v4.active;
-  x.fields['#actual']={value:String(a.steps[a.cursor].target),reportValidity:()=>true};
-  x.click('mark');
+  x.click('target');
+  assert.equal(x.saved().v4.active.logs.at(-1).rep,a.steps[a.cursor].target);
   assert.match(x.app.innerHTML,/Восстанови дыхание/);
   assert.match(x.app.innerHTML,/id="next-set" disabled/);
   const originalDeadline=x.saved().v4.active.deadline;
   x.click('extend',15);
   assert.equal(x.saved().v4.active.deadline,originalDeadline+15000);
   x.click('tab','home');
-  await x.change({dataset:{setting:'program'},value:'boxing'});
+  x.click('tab','profile');
+  x.fields['#settings-preview']={};
+  settings.set('program','boxing');
+  await x.change({form:{dataset:{form:'profile'},fields:settings}});
+  assert.match(x.fields['#settings-preview'].innerHTML,/Добавится/);
+  assert.match(x.fields['#settings-preview'].innerHTML,/Уберётся/);
+  assert.equal(x.saved().v4.profile.program,'hybrid');
+  x.submit('profile',settings);
+  assert.equal(x.saved().v4.profile.program,'boxing');
   assert.deepEqual(x.saved().v4.active.steps,a.steps);
   const reload=ui(Object.fromEntries(x.storage));
   assert.match(reload.app.innerHTML,/Продолжить тренировку/);
@@ -129,4 +139,39 @@ test('legacy guided workout is offered on load and remains recoverable', () => {
   x.click('resume');
   assert.match(x.app.innerHTML,/Отжимания/);
   assert.deepEqual(x.saved().v2.active,s.v2.active);
+});
+
+test('4.1 timer expiry, restart, next technique and explicit work across rest', () => {
+  const x=ui();
+  x.click('tab','profile');
+  x.click('recommend','all');
+  assert.match(x.app.innerHTML,/Текущие настройки и черновик/);
+  assert.match(x.app.innerHTML,/name="gear-dumbbell" type="checkbox" >/);
+  x.click('duration',130);
+  assert.match(x.app.innerHTML,/name="minutes"[^>]+value="130"/);
+  assert.equal(x.storage.get(key),undefined);
+  x.click('tab','home');
+  x.click('begin');
+  x.click('work');
+  const original=x.saved().v4.active;
+  x.elapse(240000);
+  assert.equal(x.saved().v4.active.left,0);
+  x.click('reset-work');
+  assert.equal(x.saved().v4.active.phase,'prep');
+  assert.equal(x.saved().v4.active.logs.length,0);
+  x.click('work');
+  assert.ok(x.saved().v4.active.deadline > original.deadline);
+  x.elapse(240000);
+  x.click('target');
+  x.click('skip');
+  x.click('skip');
+  x.click('work');
+  x.click('target');
+  let a=x.saved().v4.active;
+  assert.equal(a.phase,'rest');
+  assert.match(x.app.innerHTML,/Далее[\s\S]*Как выполнять/);
+  x.elapse(120000);
+  assert.equal(x.saved().v4.active.phase,'prep');
+  assert.equal(x.saved().v4.active.cursor,a.cursor+1);
+  assert.equal(x.saved().v4.active.deadline,null);
 });

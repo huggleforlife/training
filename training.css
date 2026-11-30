@@ -186,3 +186,10 @@ details > summary { min-height: 44px; cursor: pointer; padding: .58rem .05rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+.setting-help { display:block; margin:.35rem 0 .75rem; line-height:1.45; }
+.gear .setting-help { grid-column:1 / -1; margin:0; }
+.plan-list { padding-inline-start:1.3rem; }
+.plan-list li { margin-bottom:.65rem; }
+.duration-presets { flex-wrap:wrap; }
+.sticky-preview #settings-preview > .card { padding-inline:0; border:0; }

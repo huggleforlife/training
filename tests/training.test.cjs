@@ -95,7 +95,7 @@ const gearCases = [
 test('all programs, levels, days, equipment combinations and time limits produce valid plans', () => {
   let count = 0;
   for (const [program,{days}] of Object.entries(T.programs)) {
-    for (const intensity of Object.keys(T.levels)) for (const gear of gearCases) for (const minutes of [10,20,30]) {
+    for (const intensity of Object.keys(T.levels)) for (const gear of gearCases) for (const minutes of [10,20,30,45,60,90,130]) {
       const s=T.migrate(null,start);
       Object.assign(s.v4.profile,{...gear,program,intensity,minutes});
       const p=T.profile(s);
@@ -103,12 +103,19 @@ test('all programs, levels, days, equipment combinations and time limits produce
         const plan=T.build(s,start);
         assert.equal(plan.day,day);
         assert.ok(T.estimate(plan.steps)<=minutes*60,JSON.stringify({program,intensity,day,minutes,gear}));
-        assert.ok(plan.steps.length>0);
+        if (!plan.steps.length) assert.ok(plan.warnings.length);
+        if (plan.kind === 'strength' && plan.steps.length) {
+          const parts=T.breakdown(plan.steps);
+          assert.ok(parts.work > 0);
+          assert.equal(T.start(s,start).kind,'strength');
+          s.v4.active=null;
+        }
         for (const step of plan.steps) {
           const x=C.items[step.id];
           assert.ok(T.available(x,p,start));
           assert.ok(Number.isInteger(step.target) && step.target>0);
-          assert.ok(TrainingPoses.count(x.pose)>=2,step.id+' needs two distinct frames');
+          if (step.poseVerified) assert.ok(TrainingPoses.count(x.pose)>=2,step.id+' needs two distinct frames');
+          else assert.ok(x.setup && x.steps.some(Boolean),step.id+' needs text technique');
           if (x.family==='box') assert.ok(x.gear.every(g=>g==='body'));
           if (step.seconds && step.sides) assert.equal(step.seconds,step.target*2);
         }
@@ -117,7 +124,7 @@ test('all programs, levels, days, equipment combinations and time limits produce
       }
     }
   }
-  assert.equal(count,2808);
+  assert.equal(count,6552);
 });
 
 test('Hybrid covers four strength days, boxing, gym, core and recovery with a body-weight profile', () => {
@@ -126,8 +133,8 @@ test('Hybrid covers four strength days, boxing, gym, core and recovery with a bo
     cycle.push(T.build(s,start));
     s.v4.records.push({program:'hybrid',finished:true,logs:[]});
   }
-  const has = (plan,f) => plan.steps.some(x=>x.group==='Основная часть' && f(C.items[x.id]));
-  assert.equal(cycle.filter(p=>has(p,x=>x.tags.includes('strength'))).length,4);
+  const has = (plan,f) => plan.steps.some(x=>f(C.items[x.id]));
+  assert.equal(cycle.filter(p=>p.kind==='strength' && p.steps.filter(x=>x.block==='work').length>=6).length,4);
   assert.equal(cycle.filter(p=>has(p,x=>x.family==='box')).length,3);
   assert.ok(cycle.some(p=>has(p,x=>x.family==='support')));
   assert.ok(cycle.some(p=>has(p,x=>x.family==='core')));
@@ -137,7 +144,7 @@ test('Hybrid covers four strength days, boxing, gym, core and recovery with a bo
   s.v4.profile.program='hybrid';
   assert.equal(T.build(s,start).cycle,2);
   s.v4.profile.readiness='recovery';
-  assert.equal(T.build(s,start).intensity,'easy');
+  assert.equal(T.build(s,start).kind,'recovery');
   assert.equal(T.build(s,start).counts,false);
 });
 
@@ -147,7 +154,7 @@ test('45 kg gripper is opt-in, only used for grip and gets a 48-hour recovery wi
   s.v4.profile.gear.gripper=true;
   s.v4.records=[0,1,2].map(()=>({program:'hybrid',finished:true,logs:[]}));
   const build=now=>T.build(s,now).steps;
-  assert.ok(build(start).some(x=>x.id==='finger-open'));
+  assert.ok(!build(start).some(x=>x.id==='grip-close'));
   s.v4.profile.gripReady=true;
   const steps=build(start), grips=steps.filter(x=>x.id==='grip-close');
   assert.equal(grips.length,1);
@@ -191,7 +198,7 @@ test('finish across midnight and repeat twice on the same date without collision
   const repeat = [start,end,end+60000].map(now => {
     const a=T.start(state,now);
     assert.ok(T.work(a,now));
-    a.cursor=a.steps.findIndex(x=>x.group==='Основная часть');
+    a.cursor=a.steps.findIndex(x=>['work','skill','stretch','recovery'].includes(x.block));
     const step=a.steps[a.cursor];
     assert.ok(T.mark(a,{value:step.target,technique:true,effort:'Легко'},now));
     while (a.phase!=='summary') assert.ok(T.next(a,now,true));
@@ -297,4 +304,64 @@ test('worker installation tolerates missing PNGs, waits for activation, isolates
   assert.equal((await trigger('fetch',{request:new Request('https://example.test/training/app.js')})).cached,
     'https://example.test/training/app.js');
   assert.equal(await trigger('fetch',{request:new Request('https://example.test/unrelated/')}),undefined);
+});
+
+test('weighted Hybrid Hard delivers meaningful work, explicit readiness and bounded long days', () => {
+  const s=T.migrate(null,start), p=s.v4.profile;
+  Object.assign(p.gear,{dumbbell:true,band:true,gripper:true,mat:true});
+  Object.assign(p,{intensity:'hard',readiness:'tired',bandType:'loop'});
+  s.weight.push({kg:120,date:'2026-11-30'});
+  for (const day of [0,1,3,4]) {
+    s.v4.records=Array.from({length:day},()=>({program:'hybrid',finished:true,logs:[]}));
+    const hard=T.build(s,start), work=hard.steps.filter(x=>x.block==='work');
+    assert.equal(hard.intensity,'hard');
+    assert.ok(hard.warnings.some(x=>x.includes('усталость')));
+    assert.ok(work.length>=8 && work.length<=12);
+    assert.ok(new Set(work.map(x=>x.id)).size>=3);
+    assert.ok(work.filter(x=>x.kg).every(x=>[5,10].includes(x.kg)));
+    assert.ok(work.every(x=>x.rest>=90));
+    assert.ok(T.breakdown(hard.steps).work+T.breakdown(hard.steps).rest > 3*T.breakdown(hard.steps).warm);
+    p.intensity='easy';
+    assert.ok(work.length>=T.build(s,start).steps.filter(x=>x.block==='work').length+3);
+    p.intensity='hard';
+    p.minutes=130;
+    const long=T.build(s,start);
+    assert.ok(long.steps.some(x=>x.block==='stretch'));
+    assert.ok(long.steps.filter(x=>x.block==='work').length<=13);
+    assert.ok(T.estimate(long.steps)<3900);
+    p.minutes=30;
+  }
+});
+
+test('calibration, substitutions and expired bilateral timer preserve prior logs', () => {
+  const s=T.migrate(null,start), p=s.v4.profile;
+  Object.assign(p,{intensity:'hard',pushupCapacity:4});
+  let plan=T.build(s,start);
+  assert.equal(plan.steps.find(x=>x.id==='pause-push').target,2);
+  p.pushupCapacity=2;
+  plan=T.build(s,start);
+  assert.ok(!plan.steps.some(x=>x.id==='pause-push'||x.id==='close-push'));
+  p.pushupCapacity=4;
+  const a=T.start(s,start);
+  a.cursor=a.steps.findIndex(x=>x.block==='work');
+  assert.ok(T.alternatives(s,a,start).some(x=>x.id==='knee-push'));
+  T.work(a,start);
+  T.mark(a,{value:0,reason:'Тяжело'},start);
+  T.next(a,start,true);
+  T.work(a,start);
+  const replacement=T.alternatives(s,a,start).find(x=>x.id==='knee-push');
+  assert.equal(replacement.steps[a.cursor-1].id,'pause-push');
+  assert.ok(replacement.steps.slice(a.cursor).filter(x=>x.slot==='push').every(x=>x.id==='knee-push'));
+  a.steps=replacement.steps;
+  T.prep(a);
+  assert.equal(a.logs[0].rep,0);
+  assert.equal(a.logs[0].reason,'Тяжело');
+  const side={phase:'prep',cursor:0,steps:[{target:15,seconds:30,sides:true}]};
+  assert.ok(T.work(side,start));
+  assert.equal(T.remaining(side,start+16000),14);
+  assert.ok(T.expire(side,start+31000));
+  assert.ok(T.resetWork(side));
+  assert.equal(side.phase,'prep');
+  assert.ok(T.work(side,start+40000));
+  assert.equal(T.remaining(side,start+40000),30);
 });

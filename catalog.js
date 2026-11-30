@@ -231,5 +231,53 @@ window.TrainingCatalog = (() => {
   for (const [id,name,family,required,setup,sequence,error,options] of extra) {
     add(id,name,family,{...(required ? gear(required) : {}),setup,action:sequence.split('|'),error,...options});
   }
+  links.flex = ['Mayo Clinic · мягкая растяжка', 'https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/stretching/art-20546848'];
+  links.coaching = ['England Boxing · руководство тренера', 'https://www.englandboxing.org/wp-content/uploads/2026/02/EB_Boxing-Coaching-Handbook-Part-1_09_02_26.pdf'];
+  for (const item of Object.values(items)) {
+    if (item.family === 'box') Object.assign(item,{source:'coaching',sourceStatus:'стойка, защита и шаги'});
+  }
+  add('split-db', 'Сплит-приседание с гантелью', 'lunge', gear('dumbbell', {
+    sides:true, base:6, room:'step', setup:'Держи одну гантель у груди. Стопы в устойчивой разножке на двух параллельных линиях.',
+    action:['Согни обе ноги, опуская таз вертикально.', 'Оставь переднюю пятку на полу и направь колено вдоль стопы.', 'Плавно встань. Смени ногу после подхода.'],
+    error:'Если теряешь равновесие, сними отягощение.',
+  }));
+  add('self-row', 'Тяга с сопротивлением второй руки', 'pull', {
+    sides:true, base:8, setup:'Встань прямо. Рабочий локоть слегка согнут перед корпусом. Другой рукой обхвати предплечье.',
+    action:['Веди локоть к поясу, плавно противодействуя другой рукой.', 'Сохраняй сопротивление на возврате. Смени руку.'],
+    error:'Не наклоняй корпус и не выкручивай кисть.', restrictions:['shoulder','wrist'], source:null,
+  });
+  add('self-curl', 'Сгибание руки с самосопротивлением', 'arms', {
+    sides:true, base:8, primary:'Бицепс', setup:'Рабочий локоть у бока, ладонь вверх. Вторая ладонь на предплечье.',
+    action:['Сгибай локоть, мягко противодействуя второй рукой.', 'Опускай предплечье медленно, сохраняя сопротивление. Смени руку.'],
+    error:'Не дави на сустав и не раскачивай корпус.', source:null,
+  });
+  add('single-press', 'Жим одной гантели вверх', 'overhead', gear('dumbbell', {
+    sides:true, base:6, room:'reach', setup:'Стопы устойчивы, гантель у плеча, локоть немного впереди корпуса.',
+    action:['Выжми гантель вверх по удобной траектории.', 'Плавно опусти к плечу. Повтори другой рукой.'],
+    error:'Не отклоняйся в сторону и не выгибай поясницу.',
+  }));
+  const hipMobility = [
+    ['hip-active','Активный разгиб бедра стоя','spot',true,['balance','back'],'Встань ровно, руки на тазу, опорное колено мягкое.','Уведи прямую ногу немного назад, напрягая ягодицу. Верни и повтори. Смени ногу.','Не прогибай поясницу.'],
+    ['ham-active','Активное разгибание колена лёжа','floor',true,['knee','back'],'Ляг на спину, одна стопа на полу. Поддержи другое бедро руками.','Медленно разгибай поднятую ногу до лёгкого натяжения и снова сгибай. Смени ногу.','Не тяни ногу рывком.'],
+    ['adductor-active','Перенос таза назад для приводящих','floor',true,['wrist','knee','back'],'Встань на четвереньки, вытяни одну ногу в сторону, стопа на полу.','Мягко отведи таз назад до лёгкого натяжения внутренней стороны бедра. Вернись, повтори, смени сторону.','Двигайся без пружин и боли.'],
+    ['hip-flexor','Мягкая растяжка сгибателей бедра','floor',true,['knee','back','balance'],'Одно колено на мягкой поверхности, другая стопа впереди.','Слегка подкрути таз и подай его вперёд до лёгкого натяжения. Дыши, затем смени сторону.','Не прогибай поясницу.'],
+    ['ham-stretch','Мягкая растяжка задней части бедра','floor',true,['back'],'Ляг на спину, одна стопа на полу. Другую ногу подними с мягким коленом.','Поддержи бедро и приблизь его до лёгкого натяжения. Дыши, затем смени ногу.','Не отрывай таз от пола.'],
+    ['adductor-stretch','Мягкая растяжка приводящих сидя','floor',false,['knee','back'],'Сядь, соедини подошвы, отодвинь стопы от таза до удобного положения.','Оставь колени свободными. Мягко наклонись от таза до лёгкого натяжения.','Не прижимай колени руками.'],
+  ];
+  for (const [id,name,room,sides,restrictions,setup,action,error] of hipMobility) {
+    add(id,name,'mobility',timed(25,{room,sides,restrictions,setup,action,error,source:'flex',sourceStatus:'общие принципы мягкой растяжки'}));
+  }
+  Object.assign(items.march,{restrictions:['knee','balance']});
+  Object.assign(items['cool-walk'],{restrictions:['knee','balance']});
+  Object.assign(items['shoulder-roll'],{reach:true});
+  Object.assign(items['db-press'],{room:'reach'});
+  Object.assign(items.split,{room:'step'});
+  Object.assign(items.balance,{restrictions:['balance','knee']});
+  Object.assign(items['incline-push'],{restrictions:['wrist','shoulder','balance']});
+  Object.assign(items['band-row'],{
+    setup:'Проверь целостность петли или трубки. Наступи обеими стопами в обуви на середину и держи концы симметрично.',
+    steps:['Отведи таз назад, сохраняя нейтральную спину.', 'Подтяни локти к поясу.', 'Плавно опусти руки, удерживая резину.'],
+    error:'Если резина соскальзывает, выбери другую тягу.',
+  });
   return {items, equip, links};
 })();

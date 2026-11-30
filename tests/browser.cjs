@@ -5,7 +5,7 @@ const {spawn} = require('node:child_process');
 
 const root = resolve(__dirname,'..');
 const url = 'http://127.0.0.1:4173/training/';
-const screenshots = join(root,'docs','qa');
+const screenshots = process.env.TRAINING_SCREENSHOTS === '1' ? join(root,'docs','qa-4.1') : null;
 const chrome = process.env.TRAINING_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const delay = ms => new Promise(r=>setTimeout(r,ms));
 async function until(check) {
@@ -18,12 +18,12 @@ async function until(check) {
 
 async function run() {
   assert.equal((await fetch(url)).status,200,'Run node tests/serve.cjs first');
-  await fs.mkdir(screenshots,{recursive:true});
+  if (screenshots) await fs.mkdir(screenshots,{recursive:true});
   const work = await fs.mkdtemp(join(__dirname,'.browser-'));
   assert.equal(dirname(work),__dirname);
   assert.match(basename(work),/^\.browser-/);
   const browser = spawn(chrome,[
-    '--headless=new','--disable-gpu','--disable-software-rasterizer','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
+    '--headless=new','--disable-gpu',...(process.env.TRAINING_SOFTWARE === '1' ? ['--in-process-gpu','--disable-software-rasterizer','--disable-gpu-compositing'] : []),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
     '--no-first-run','--no-default-browser-check','--disable-background-networking',
     '--disable-component-update','--disable-sync','--no-proxy-server',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost','--user-data-dir='+work,'about:blank',
@@ -89,6 +89,7 @@ async function run() {
       assert.equal(await js('innerHeight'),844);
       assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'),'Layout fits mobile viewport');
       await js('scrollTo(0,0)');
+      if (!screenshots) return;
       const {data}=await send('Page.captureScreenshot',{format:'png'});
       await fs.writeFile(join(screenshots,name+'.png'),Buffer.from(data,'base64'));
     }
@@ -101,23 +102,33 @@ async function run() {
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await send('Page.navigate',{url});
     await until(()=>js('!!(window.Training && navigator.serviceWorker.controller && document.querySelector("h1"))'));
-    assert.match(await js('document.title'),/4\.0/);
+    assert.match(await js('document.title'),/4\.1/);
     await shot('home');
     await click('tab','profile');
     assert.equal(await js('document.querySelector("[name=gripperKg]").value'),'45');
     assert.equal(await js('document.querySelector("[name=gear-band]").checked'),false);
     await shot('profile');
+    await click('recommend','all');
+    assert.equal(await js('document.querySelector("[name=gear-dumbbell]").checked'),false);
+    assert.equal(await js('localStorage.getItem(Training.key)'),null);
+    await click('duration','130');
+    assert.equal(await js('document.querySelector("[name=minutes]").value'),'130');
+    await click('duration','30');
+    await set('[name=intensity]','hard');
+    assert.ok(await js('document.querySelector("#settings-preview").textContent.includes("Добавится")'));
+    await set('[name=intensity]','medium');
     await js('document.querySelector("[name=gear-dumbbell]").click(); document.querySelector("form[data-form=profile]").requestSubmit()');
     assert.equal((await stored()).v4.profile.gear.dumbbell,true);
     await click('tab','library');
     await shot('library');
-    await set('#query','кистевого эспандера');
+    await set('#query','отжимания с колен');
     assert.equal(await js('document.querySelectorAll("[data-entry]").length'),1);
     await js('document.querySelector("[data-entry] summary").click()');
     await until(()=>js('!!document.querySelector("[data-entry] canvas")'));
-    const initial=await js('document.querySelector("[data-entry] canvas").toDataURL().slice(-128)');
+    const poseFrame = () => js('document.querySelector("[data-entry] .pose-fallback")?.outerHTML || document.querySelector("[data-entry] canvas").toDataURL()');
+    const initial=await poseFrame();
     await click('frame','1');
-    assert.notEqual(await js('document.querySelector("[data-entry] canvas").toDataURL().slice(-128)'),initial);
+    assert.notEqual(await poseFrame(),initial);
     await click('tab','progress');
     await shot('progress');
     await set('[name=kg]',66.2);
@@ -130,25 +141,42 @@ async function run() {
     await shot('exercise');
     await click('work');
     const first=await active(), item=first.steps[first.cursor];
-    await set('#actual',item.target);
-    await click('mark');
+    await click('target');
+    assert.equal((await active()).logs.at(-1).rep,item.target);
+    assert.ok(await js('document.querySelector(".rest-screen .instructions")'));
     assert.equal((await active()).phase,'rest');
     await click('extend','15');
     await click('extend','30');
     assert.ok((await active()).deadline-Date.now()>100000);
     await shot('rest');
-    await click('tab','home');
-    await set('#program','boxing');
+    await click('tab','profile');
+    await set('[name=program]','boxing');
+    assert.equal((await stored()).v4.profile.program,'hybrid');
+    await js('document.querySelector("form[data-form=profile]").requestSubmit()');
+    assert.equal((await stored()).v4.profile.program,'boxing');
     assert.deepEqual((await active()).steps,first.steps);
     await send('Page.reload');
     await until(()=>js('!!document.querySelector("[data-act=resume]")'));
     await click('resume');
     await js('window.realNow=Date.now;Date.now=()=>realNow()+20*60000');
-    await until(()=>js('document.querySelector("#next-set")?.disabled===false'));
-    assert.equal((await active()).phase,'rest','No auto-advance');
-    await click('next');
+    await until(()=>js('!!document.querySelector("[data-act=work]")'));
+    assert.equal((await active()).phase,'prep','Rest expiry opens prep without starting work');
     await js('Date.now=realNow');
     assert.equal((await active()).cursor,first.cursor+1);
+    await click('alternatives');
+    assert.ok(await js('!!document.querySelector("[data-act=replace]")'));
+    await click('alternatives');
+    await click('work');
+    await click('alternatives');
+    await click('replace','knee-push');
+    assert.equal((await active()).phase,'prep');
+    assert.equal((await active()).steps[(await active()).cursor].id,'knee-push');
+    await click('work');
+    await js('document.querySelector("[data-actual]").open=true');
+    await set('#actual','0');
+    await set('#reason','Тяжело');
+    await click('mark');
+    assert.equal((await active()).logs.at(-1).rep,0);
     await send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
     await send('Page.reload');
     await until(()=>js('!!document.querySelector("[data-act=resume]")'));
@@ -162,7 +190,7 @@ async function run() {
     assert.equal(consoleErrors.length,0,JSON.stringify(consoleErrors));
     const failedAssets = loaded.filter(x=>x.status>=400).map(x=>x.url);
     assert.ok(failedAssets.every(x => /\/(?:icon-\d+\.png|favicon\.ico)$/.test(x)),failedAssets.join(', '));
-    console.log('Chromium 390×844: profile, library frames, weight, resume, offline, timers and six screenshots passed');
+    console.log('Chromium 390×844: profile, library frames, weight, resume, offline, timers and mobile layout passed');
     console.log('Optional HTTP misses:',[...new Set(failedAssets)].join(', ') || 'none observed');
     console.log('Network cancellations:',[...new Set(requestFailures)].join(', ') || 'none observed');
   } catch (err) {
