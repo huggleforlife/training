@@ -1,11 +1,38 @@
-const CACHE = 'training-60-65-v3-0-2';
-const ASSETS = ['./','./index.html','./manifest.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'];
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => Promise.all(ASSETS.map(a=>c.add(new Request(a,{cache:'reload'}))))).then(()=>self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('training-60-65-') && k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch', e => {
- if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;
- if(e.request.mode==='navigate'){
- e.respondWith(fetch(e.request,{cache:'no-store'}).then(async r=>{if(r.ok){try{await (await caches.open(CACHE)).put('./index.html',r.clone())}catch(_){}return r}return (await caches.match('./index.html'))||r}).catch(async()=> (await caches.match('./index.html'))||Response.error()));return;
- }
- e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)));
+const CACHE = 'training-60-65-v4-0-0';
+const ROOT = self.registration.scope;
+const SHELL = new URL('index.html',ROOT).href;
+const REQUIRED = ['index.html','manifest.webmanifest','training.css','legacy.js','catalog.js','training.js','poses.js','app.js'];
+const ICONS = ['icon-180.png','icon-192.png','icon-512.png'];
+
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(REQUIRED.map(path => new Request(new URL(path,ROOT),{cache:'reload'})));
+  await Promise.allSettled(ICONS.map(async path => {
+    const url = new URL(path,ROOT).href;
+    const existing = await caches.match(url);
+    if (existing) await cache.put(url,existing);
+    else await cache.add(new Request(url,{cache:'reload'}));
+  }));
+})()));
+
+self.addEventListener('message', event => {
+  if (event.data?.type === 'ACTIVATE') event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  const names = await caches.keys();
+  await Promise.all(names.filter(name => name.startsWith('training-60-65-') && name !== CACHE).map(name => caches.delete(name)));
+  await self.clients.claim();
+})()));
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || !request.url.startsWith(ROOT)) return;
+  const url = new URL(request.url);
+  const path = url.href.slice(ROOT.length).split(/[?#]/)[0];
+  if (request.mode === 'navigate' && (path === '' || path === 'index.html')) {
+    event.respondWith(caches.open(CACHE).then(async cache => await cache.match(SHELL) || fetch(request)));
+  } else if (REQUIRED.includes(path) || ICONS.includes(path)) {
+    event.respondWith(caches.open(CACHE).then(async cache => await cache.match(url.href) || fetch(request)));
+  }
 });
