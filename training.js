@@ -242,22 +242,74 @@ window.Training = (() => {
     return reasons;
   }
 
-  function dose(x,p,history,rest,block,slot,sets=1,override) {
+  // A progression exposure is an exercise in a completed session, not an individual set.
+  // A completed workout without an effort rating is evidence of completion, not a maximum test.
+  function exerciseHistory(history,x,kg,intensity,now) {
+    const value=l=>x.unit==='sec'?l.actualSeconds:l.rep;
+    const rows=history.map((rec,index)=>{
+      if (!rec.finished || (rec.intensity || rec.mode) && (rec.intensity || rec.mode)!==intensity) return null;
+      const logs=(rec.logs||[]).filter((l,i,all)=>{
+        if(l.id!==x.id||(l.kg??null)!==kg)return false;
+        if(l.block)return l.block==='work';
+        if(!Array.isArray(rec.steps)||!rec.steps.length)return true;
+        const step=Number.isInteger(l.cursor)?rec.steps[l.cursor]:all.length===rec.steps.length?rec.steps[i]:null;
+        if(step)return step.block?step.block==='work':step.group==='Основная часть';
+        const matches=rec.steps.filter(s=>s.id===x.id&&(s.kg??null)===kg);
+        return matches.length>0&&matches.every(s=>s.block?s.block==='work':s.group==='Основная часть');
+      });
+      if (!logs.length) return null;
+      const date=rec.date || (rec.finishedAt||logs[0]?.at||'').slice(0,10);
+      const stamp=Date.parse(rec.finishedAt||logs.at(-1)?.at||date||'');
+      if (Number.isFinite(stamp) && stamp>now+86400000) return null;
+      const actuals=logs.filter(l=>!l.skipped && Number.isFinite(Number(value(l))) && value(l)!=null).map(l=>Number(value(l)));
+      const targets=logs.map(l=>Number(l.target)).filter(v=>v>0&&Number.isFinite(v));
+      if (!targets.length) return null;
+      const target=Math.min(...targets);
+      const pain=logs.some(l=>l.reason==='Боль');
+      const failed=logs.some(l=>l.skipped||l.reason||l.technique===false||value(l)==null||Number(value(l))<Number(l.target));
+      const expected=Array.isArray(rec.steps)?rec.steps.filter(s=>s.id===x.id&&(s.block?s.block==='work':s.group==='Основная часть')&&(s.kg??null)===kg).length:0;
+      const count=actuals.length, good=!failed&&count>0&&(!expected||count>=expected)&&logs.every(l=>l.technique===true);
+      const easy=good&&logs.some(l=>l.effort==='Легко')&&!logs.some(l=>l.effort==='Тяжело');
+      const hard=logs.some(l=>l.effort==='Тяжело');
+      return {date:date||'record-'+index,stamp:Number.isFinite(stamp)?stamp:index,target,actual:actuals.length?Math.min(...actuals):0,count,good,easy,hard,pain,failed};
+    }).filter(Boolean).sort((a,b)=>b.stamp-a.stamp);
+    const seen=new Set();
+    return rows.filter(x=>{if(seen.has(x.date))return false;seen.add(x.date);return true;});
+  }
+  function adaptiveDose(x,p,history,kg,base,now) {
+    if(x.id==='grip-close')return {target:base,progression:'',advance:false,volumeReady:false};
+    const list=exerciseHistory(history,x,kg,p.intensity,now),last=list[0],prev=list[1];
+    if(!last)return {target:base,progression:'Стартовая цель. После выполненных занятий нагрузка будет расти.',advance:false,volumeReady:false};
+    const timed=x.unit==='sec',inc=timed?5:1;
+    const cap=timed?Math.max(base,Math.min(60,x.base+30)):Math.max(base,Math.min(25,x.base+12));
+    let target=clamp(last.target,1,cap),progression='Сохраняем освоенную нагрузку.',advance=false;
+    const old=last.stamp>1e11&&now-last.stamp>21*86400000;
+    const difficult=last.failed||last.pain||last.actual<last.target;
+    const twice=last.good&&prev?.good&&!last.hard&&!prev.hard&&prev.target>=last.target;
+    if(difficult) {
+      target=Math.max(1,Math.min(target-inc,last.actual||base));
+      progression=last.pain?'В прошлый раз была боль. Не увеличивай нагрузку; при повторной боли прекрати движение.':'Цель снижена после незавершённого или неуверенного подхода.';
+    } else if(old) {
+      target=Math.max(1,Math.min(target,Math.floor(target*.9)));
+      progression='Возвращение после перерыва: немного снизили цель.';
+    } else if(p.readiness==='tired'||last.hard) {
+      progression='Без повышения: учитываем усталость или высокое усилие.';
+    } else if(last.good&&(last.easy||twice)) {
+      target=Math.min(cap,target+inc);advance=target>last.target;
+      progression=advance?'Прогрессия: +'+inc+(timed?' сек':' повт.')+' после успешных занятий.':'Цель освоена. Если снова легко, выбери более трудную вариацию или небольшой дополнительный вес.';
+    } else if(last.good) progression='Цель сохранена. Ещё одно уверенное занятие на этом уровне — и повысим нагрузку.';
+    return {target,progression,advance,volumeReady:!old&&!difficult&&p.readiness!=='tired'&&!!twice&&!advance&&target>=cap&&last.count>=2&&prev.count>=2};
+  }
+
+  function dose(x,p,history,rest,block,slot,sets=1,override,now=Date.now()) {
     const strong = block === 'work', hard = p.intensity === 'hard', easy = p.intensity === 'easy';
     const kg = trainingLoad(x,p), prior = lastSets(history,x.id).find(l=>(l.kg ?? null) === kg);
     let target = override ?? (x.id === 'grip-close' ? 4 : x.base + (strong ? easy ? -2 : hard ? 2 : 0 : 0));
     const cadence = x.unit === 'sec' ? 1 : strong && hard && x.id !== 'grip-close' ? 5 : x.cadence;
-    let progression = '';
-    if (strong && x.id !== 'grip-close' && prior) {
-      const actual = x.unit === 'sec' ? prior.actualSeconds : prior.rep;
-      if (Number.isFinite(actual) && (prior.reason || prior.effort === 'Тяжело' || actual < prior.target)) {
-        target = Math.min(target,Math.max(1,actual));
-        progression = 'Цель снижена по последнему подходу.';
-      } else if (prior.technique && prior.effort === 'Легко' && actual >= prior.target) {
-        const increment = x.unit === 'sec' ? 5 : 1, cap = x.base + (x.unit === 'sec' ? 15 : 6);
-        target = Math.max(target,Math.min(cap,prior.target + increment));
-        progression = prior.target >= cap ? 'Если запас снова велик, оцени следующий доступный вес или более трудный вариант.' : 'Цель повышена после чистого лёгкого подхода.';
-      }
+    let progression='', advance=false, volumeReady=false;
+    if(strong&&override==null) {
+      const adaptive=adaptiveDose(x,p,history,kg,target,now);
+      ({target,progression,advance,volumeReady}=adaptive);
     }
     const calibrated = Number(p.pushupCapacity);
     if (strong && ['push','pause-push','close-push'].includes(x.id) && calibrated >= 1 && calibrated <= 100) {
@@ -269,7 +321,7 @@ window.Training = (() => {
       quantity:x.quantity || (kg ? 1 : 0),bandType:x.gear.includes('band') ? p.bandType : null,
       rest:strong ? Math.max(rest,hard ? 90 : 60) : block === 'skill' ? 30 : 0,
       reserve:strong && !seconds ? (x.id === 'grip-close' ? '3–4' : levels[p.intensity].reserve) : null,
-      sets,progression,previous:prior || null,poseVerified:verified.has(x.id)};
+      sets,progression,advance,volumeReady,previous:prior || null,poseVerified:verified.has(x.id)};
   }
 
   function build(s, now = Date.now(), requestedDay = null) {
@@ -288,7 +340,7 @@ window.Training = (() => {
       if (reasons.length) excluded[id] = reasons;
       return !reasons.length;
     };
-    const make = (id,block,slot=null,sets=1,target) => dose(items[id],p,history,rest,block,slot,sets,target);
+    const make = (id,block,slot=null,sets=1,target) => dose(items[id],p,history,rest,block,slot,sets,target,now);
     const expand = (x,n=x.sets) => Array.from({length:n},(_,i)=>({...x,set:i+1,total:n,sets:n}));
     function add(id,block,target,sets=1) {
       if (!usable(id)) return false;
@@ -315,6 +367,14 @@ window.Training = (() => {
         const sets = id === 'grip-close' ? 1 : intensity === 'easy' ? (chosen.length < 2 ? 2 : 1) :
           intensity === 'medium' ? (chosen.length < 2 ? 3 : 2) : (chosen.length === 0 ? 4 : slot === 'split' || chosen.length === 3 ? 2 : 3);
         chosen.push(make(id,'work',slot,sets));
+      }
+      // Add at most one working set in this session, only after repeated successful exposures at the target ceiling.
+      // Existing cycle number is derived from completed scheduled sessions, not from body weight or elapsed calendar time.
+      if(cycle>=3 && intensity!=='easy' && p.readiness==='ready') {
+        const candidate=chosen.find(x=>x.volumeReady&&x.sets<4&&x.slot!=='grip'&&x.slot!=='split');
+        if(candidate && chosen.reduce((n,x)=>n+x.sets,0)<13) {
+          candidate.sets++;candidate.progression='Прогрессия объёма: +1 подход после освоения повторений.';candidate.advance=true;
+        }
       }
       const counts=chosen.map(x=>x.sets);
       chosen.forEach((x,i)=>steps.push(...expand(x,counts[i])));
@@ -370,7 +430,7 @@ window.Training = (() => {
       if (!steps.some(x=>x.block==='stretch' || x.block==='recovery')) steps.length=0;
     }
     if (!steps.length && kind === 'mobility') warnings.push('Доступных движений нет. Проверь ограничения и пространство.');
-    return {release:'4.2',extra,title:p.readiness === 'recovery' ? 'Восстановление по выбору' : scheduled[0],kind,
+    return {release:'4.3',extra,title:p.readiness === 'recovery' ? 'Восстановление по выбору' : scheduled[0],kind,
       program:p.program,intensity,day,cycle,counts:!extra && (p.readiness !== 'recovery' || isRecovery(scheduled)),
       missing,excluded,warnings,steps,limit:null};
   }
@@ -474,7 +534,7 @@ window.Training = (() => {
     const limit = x.seconds ? 3600 : 200;
     if (!result.skipped && (!Number.isInteger(result.value) || result.value < (a.release && result.reason ? 0 : 1) || result.value > limit
       || result.kg != null && (!Number.isFinite(result.kg) || result.kg < 0 || result.kg > 200))) return false;
-    a.logs.push({...(a.release ? {reason:result.reason || '',prescribedKg:x.kg ?? null} : {}),cursor:a.cursor,id:x.id,name:x.name,set:x.set,side:x.side, sides:x.sides,
+    a.logs.push({...(a.release ? {reason:result.reason || '',prescribedKg:x.kg ?? null,block:x.block || (x.group==='Основная часть'?'work':null)} : {}),cursor:a.cursor,id:x.id,name:x.name,set:x.set,side:x.side, sides:x.sides,
       rep:!x.seconds && !result.skipped ? result.value : null, actualSeconds:x.seconds && !result.skipped ? result.value : null,
       kg:result.kg ?? null, target, effort:result.effort || '', technique:result.technique === true,
       skipped:result.skipped === true, seconds:x.seconds || 0, at:stamp(now)});
@@ -527,7 +587,7 @@ window.Training = (() => {
         && !a.logs.some(l=>l.id===id && l.reason==='Боль')
         && (!['push','pause-push','close-push'].includes(id) || p.pushupCapacity == null || Number(p.pushupCapacity) >= 4)
         && (id !== 'grip-close' || !a.logs.some(l=>l.id===id && !l.skipped))).map(id=>{
-        const one = dose(items[id],p,history,x.rest,'work',x.slot,x.sets);
+        const one = dose(items[id],p,history,x.rest,'work',x.slot,x.sets,undefined,now);
         let gripUsed = false;
         const steps = a.steps.flatMap((y,i)=>{
           if (i < a.cursor || y.id !== x.id || y.slot !== x.slot) return [y];
@@ -566,7 +626,7 @@ window.Training = (() => {
   function resetWork(a) {
     return a.phase === 'work' && !!a.steps[a.cursor]?.seconds && prep(a);
   }
-  return {prep,resetWork,restAfter,poseVerified:id=>verified.has(id),groups,modeName,breakdown,key,rollbackKey,levels,programs,defaults,backupDefaults,dateKey,dateFrom,goodDate,minute,
+  return {adaptiveDose,exerciseHistory,prep,resetWork,restAfter,poseVerified:id=>verified.has(id),groups,modeName,breakdown,key,rollbackKey,levels,programs,defaults,backupDefaults,dateKey,dateFrom,goodDate,minute,
     migrate,profile,active,records,position,available,lastSets,build,estimate,start,legacyPlan,resumeLegacy,
     remaining,expire,toggleTimer,extend,work,next,mark,finish,alternatives,makeId};
 })();

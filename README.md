@@ -35,3 +35,7 @@ node tests/browser.cjs
 
 ## 4.2
 Календарь, серия занятий, отдельный просмотр и повтор дня без изменения очереди. Время рассчитывается по упражнениям, старые minutes сохранены без влияния на назначение. Читаемый инвентарь, дополнительные замены. Отложены фотографии инвентаря и полная визуальная проверка замен. Физический iPhone не проверен.
+
+
+## 4.3
+Adaptive training uses completed exercise exposures, matching equipment load and intensity; body mass is not an input. Two distinct successful sessions at a stable target, or a clean session marked easy, increase reps/seconds within bounds. Incomplete/pain/poor technique reduces target; high effort/tired holds, long break reduces; one optional extra set after ceiling and completed cycles, bounded. No forced weekly increases. Default UI shows next workout, calendar, collapsible cycle, simplified preview and equipment/settings sections. Sources: https://help.fitbod.me/hc/en-us/articles/43489869175063-How-does-Fitbod-decide-my-sets-reps-and-weight ; https://help.hevyapp.com/hc/en-us/articles/38385724273047-Hevy-Trainer-Explained-How-It-Builds-Your-Workout-Program ; https://pubmed.ncbi.nlm.nih.gov/41843416/ . Device testing and new exercise imagery deferred.

@@ -177,3 +177,5 @@ test('4.1 timer expiry, restart, next technique and explicit work across rest', 
   assert.equal(x.saved().v4.active.cursor,a.cursor+1);
   assert.equal(x.saved().v4.active.deadline,null);
 });
+
+test('4.3 compact home and optional effort shortcuts',()=>{const x=ui({[key]:JSON.stringify(v1)});assert.match(x.app.innerHTML,/cycle-disclosure/);assert.doesNotMatch(x.app.innerHTML,/План занятия/);x.click('choose-day',0);x.click('begin');for(let n=0;n<3;n++)x.click('skip');x.click('work');assert.match(x.app.innerHTML,/Было легко/);x.click('target','easy');assert.equal(x.saved().v4.active.logs.at(-1).effort,'Легко');});
