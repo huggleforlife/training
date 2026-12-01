@@ -69,7 +69,7 @@ test('UI renders all tabs, filters the library, edits weight and saves a workout
   assert.equal(x.saved().v4.profile.gear.gripper,true);
   assert.equal(x.saved().v4.profile.gripReady,false);
   x.click('tab','library');
-  assert.match(x.app.innerHTML,/Найдено упражнений · 117/);
+  assert.match(x.app.innerHTML,/Найдено упражнений · 123/);
   x.fields['#library-items']={};
   x.input({filter:'q'},'кистевого эспандера');
   assert.match(x.fields['#library-items'].innerHTML,/Найдено упражнений · 1</);

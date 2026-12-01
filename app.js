@@ -274,7 +274,7 @@
       ${inWork && x.seconds ? timer(a)+action('reset-work','Сбросить таймер','secondary full') : ''}
       ${!inWork ? (stoppedForPain ? '<p class="callout">Это движение уже вызвало боль сегодня. Пропусти его или закончи занятие.</p>' : action('work',x.seconds ? 'Начать таймер' : 'Начать подход','primary full')) : `
       ${action('target','Выполнил назначение','primary full')}
-      ${x.block==='work' ? '<div class="effort-quick">'+action('target','Было легко','secondary','easy')+action('target','Было тяжело','secondary','hard')+'</div>' : ''}
+      ${['work','skill','stretch'].includes(x.block) ? '<div class="effort-quick">'+action('target','Было легко','secondary','easy')+action('target','Было тяжело','secondary','hard')+'</div>' : ''}
       <details class="instructions" data-actual><summary>Не смог выполнить / уточнить результат</summary>
       <div class="form-grid"><label>${x.seconds ? 'Факт, секунд' : 'Факт, повторений'}${x.sides?' на сторону':''}
       <input id="actual" type="number" min="0" max="${x.seconds?3600:200}" value="${e(a.draftRep ?? x.target)}" data-draft="draftRep"></label>
@@ -340,6 +340,16 @@
       <p class="muted">${Object.values(entry.sets).filter(Boolean).length} отмеченных подходов</p>
       ${!entry.finished && !T.active(state) ? action('legacy','Продолжить','primary full',legacyDate) : ''}</section>`;
   }
+  function skillPanel() {
+    const history=T.records(state), measures=T.splitMeasurements(state);
+    const best=(id,block)=>Math.max(0,...T.skillResults(history,id,block).map(x=>x.best));
+    const boxing=Math.max(...['shadow','jab-exit','combo-exit','slip-jab','combo','jab','cross','steps','side-step'].map(id=>best(id,'skill')));
+    const cards=[['Бокс','Самый длинный записанный раунд',boxing?boxing+' сек':'Нет результата'],['Гимнастика','Удержание hollow body',best('hollow','skill')?best('hollow','skill')+' сек':'Подготовка'],['Уголок','Подготовительный упор с согнутыми ногами',best('tuck-support','skill')?best('tuck-support','skill')+' сек':'Подготовка']];
+    return '<section class="card"><h2>Мои навыки</h2>'+cards.map(([name,sub,value])=>'<div class="skill-stat"><div><b>'+name+'</b><small>'+sub+'</small></div><strong>'+value+'</strong></div>').join('')+'<p class="muted">Учитываются записанные уверенные подходы. Время раунда не является оценкой техники бокса.</p><details class="settings-section"><summary><b>Гибкость и шпагат</b><small>Замеры по желанию</small></summary>'+Object.entries(T.skillGoals).map(([kind,name])=>{
+      const rows=measures.filter(x=>x.kind===kind),last=rows.at(-1),first=rows[0];
+      return '<div class="skill-stat"><div><b>'+e(name)+'</b><small>'+(last?'Последний замер '+dateLabel(last.date):'Нет замеров')+(first&&last&&rows.length>1?' · изменение '+e((last.cm-first.cm).toFixed(1))+' см':'')+'</small></div><strong>'+(last?e(last.cm)+' см':'—')+'</strong></div>';
+    }).join('')+'<p class="muted">Расстояние от таза до пола в одинаковой комфортной позиции. Замеряй после разогрева, с надёжной опорой, без попытки продавить шпагат. Достаточно раз в 2–4 недели.</p><form data-form="split"><label>Направление<select name="kind">'+Object.entries(T.skillGoals).map(([k,n])=>option(k,n,'frontLeft')).join('')+'</select></label><div class="form-grid"><label>Дата<input type="date" name="date" value="'+T.dateKey()+'" required></label><label>Расстояние, см<input name="cm" type="number" min="0" max="150" step=".1" required></label></div><button class="primary full">Записать замер</button></form></details></section>';
+  }
   function progress() {
     const history = T.records(state).slice().sort((a,b) => String(b.finishedAt || b.date).localeCompare(String(a.finishedAt || a.date)));
     const weights = state.weight.slice().sort((a,b) => a.date.localeCompare(b.date));
@@ -357,7 +367,7 @@
     return heading('ДНЕВНИК АТЛЕТА','Прогресс')+`<div class="stats">
       <section class="card"><small>Завершено занятий</small><strong>${done}</strong></section>
       <section class="card"><small>Вес ${last ? '· '+dateLabel(last.date) : ''}</small><strong>${last ? e(last.kg)+' <small>кг</small>' : '—'}</strong></section></div>
-      <details class="card settings-section"><summary><b>Масса тела</b><small>Записывать необязательно</small></summary>${weights.length > 1 ? weightChart(weights) +
+      ${skillPanel()}<details class="card settings-section"><summary><b>Масса тела</b><small>Записывать необязательно</small></summary>${weights.length > 1 ? weightChart(weights) +
       `<p class="muted">Изменение с первой записи · ${e((last.kg - first.kg).toFixed(1))} кг</p>` : '<p class="muted">График появится после второй записи веса.</p>'}
       <p class="muted">Индивидуальная цель · ${e(state.settings?.goal ?? T.backupDefaults.goal)} кг</p>
       <form data-form="weight"><div class="form-grid"><label>Дата<input type="date" name="date" value="${T.dateKey()}" required></label>
@@ -768,6 +778,7 @@
     const form=event.target, data=new FormData(form);
     if (!form.dataset.form) return;
     event.preventDefault();
+    if(form.dataset.form==='split'){const cm=data.get('cm');if(cm==null||String(cm).trim()===''||!change(s=>T.saveSplit(s,String(data.get('kind')),Number(cm),String(data.get('date')))))return;paint('progress',false);return;}
     if (form.dataset.form === 'weight') {
       const date=String(data.get('date')),kg=Number(data.get('kg'));
       if (!T.goodDate(date) || !Number.isFinite(kg) || kg < 20 || kg > 300) return;
