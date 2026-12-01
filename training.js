@@ -330,7 +330,7 @@ window.Training = (() => {
       const logs=(rec.logs||[]).filter(l=>{
         if(l.id!==id)return false;
         const step=rec.steps?.[l.cursor];
-        if(rec.release==='4.4' && !(l.skillTrack||step?.skillTrack))return false;
+        if(/^4\.[4-9](?:\.|$)/.test(rec.release||'') && !(l.skillTrack||step?.skillTrack))return false;
         return (l.block || step?.block)===block;
       });
       if(!logs.length)return [];
@@ -492,7 +492,7 @@ window.Training = (() => {
       if (!steps.some(x=>x.block==='stretch' || x.block==='recovery')) steps.length=0;
     }
     if (!steps.length && kind === 'mobility') warnings.push('Доступных движений нет. Проверь ограничения и пространство.');
-    return {release:'4.5',extra,title:p.readiness === 'recovery' ? 'Восстановление по выбору' : scheduled[0],kind,
+    return {release:'4.5.1',extra,title:p.readiness === 'recovery' ? 'Восстановление по выбору' : scheduled[0],kind,
       program:p.program,intensity,day,cycle,counts:!extra && (p.readiness !== 'recovery' || isRecovery(scheduled)),
       missing,excluded,warnings,steps,limit:null};
   }
@@ -710,7 +710,11 @@ window.Training = (() => {
         const seconds=Number(l.actualSeconds), reps=Number(l.rep);
         const timed=item.unit==='sec',value=timed?seconds:reps;
         if(!Number.isFinite(value)||value<=0)return [];
-        return [{date,id:item.id,name:item.name,block,group:muscleGroup(item,step),value,timed,sides:!!(l.sides??step?.sides??item.sides),kg:l.kg==null?null:Number(l.kg),quantity:step?.quantity??item.quantity??1,technique:l.technique===true,reason:l.reason||'',effort:l.effort||'',finished:rec.finished===true}];
+        const at=Date.parse(l.at||'');if(Number.isFinite(at)&&at>now)return [];
+        const actualDate=Number.isFinite(at)?dateKey(new Date(at)):date;
+        const kg=l.kg==null?null:Number(l.kg);
+        if(kg!==null&&(!Number.isFinite(kg)||kg<0))return [];
+        return [{date:actualDate,at:Number.isFinite(at)?at:Date.parse(date),id:item.id,name:item.name,block,group:muscleGroup(item,step),value,timed,sides:!!(l.sides??step?.sides??item.sides),kg,quantity:step?.quantity??item.quantity??1,tempo:step?.tempo||null,bandType:step?.bandType||null,skillTrack:l.skillTrack===true||step?.skillTrack===true,release:rec.release||'',technique:l.technique===true,reason:l.reason||'',effort:l.effort||'',finished:rec.finished===true}];
       });
     });
   }
@@ -731,11 +735,11 @@ window.Training = (() => {
     return {from,until,days:dates.size,completed:completed.length+legacy.length,workSets:work.length,muscles,strengthDays:strengthDates.size,boxingSeconds:rows.filter(x=>x.block==='skill'&&items[x.id]?.family==='box'&&x.timed).reduce((n,x)=>n+x.value*(x.sides?2:1),0),stretchSeconds:time('stretch'),recoverySessions:completed.filter(x=>x.kind==='recovery'||x.kind==='mobility').length,weightCount:weight.length,meanWeight:weight.length?weight.reduce((n,x)=>n+x.kg,0)/weight.length:null,hardSets:work.filter(x=>x.effort==='Тяжело').length,painSets:work.filter(x=>x.reason==='Боль').length,legacyCount:legacy.length,unclassified:rows.filter(x=>!x.block).length};
   }
   function exerciseTrend(s,id,now=Date.now()) {
-    const rows=activityRows(s,now).filter(x=>x.id===id&&x.block==='work'&&x.technique&&!x.reason).sort((a,b)=>a.date.localeCompare(b.date));
+    const rows=activityRows(s,now).filter(x=>x.id===id&&x.block==='work'&&x.technique&&!x.reason).sort((a,b)=>a.date.localeCompare(b.date)||a.at-b.at);
     const last=rows.at(-1);if(!last)return null;
-    const comparable=rows.filter(x=>x.kg===last.kg&&x.quantity===last.quantity&&x.timed===last.timed&&x.sides===last.sides);
+    const comparable=rows.filter(x=>x.kg===last.kg&&x.quantity===last.quantity&&x.timed===last.timed&&x.sides===last.sides&&x.tempo===last.tempo&&x.bandType===last.bandType);
     const byDate=new Map();for(const x of comparable)byDate.set(x.date,Math.max(byDate.get(x.date)||0,x.value));
-    return {id,kg:last.kg,quantity:last.quantity,timed:last.timed,sides:last.sides,points:[...byDate].map(([date,value])=>({date,value}))};
+    return {id,kg:last.kg,quantity:last.quantity,timed:last.timed,sides:last.sides,tempo:last.tempo,bandType:last.bandType,points:[...byDate].map(([date,value])=>({date,value}))};
   }
   const goalSpecs={push:{name:'Обычные отжимания',unit:'повт.',default:30,max:200},plank:{name:'Планка на локтях',unit:'сек',default:120,max:600},boxing:{name:'Боксёрский раунд',unit:'сек',default:180,max:600},hollow:{name:'Hollow body',unit:'сек',default:30,max:120},angle:{name:'Подготовительный уголок',unit:'сек',default:20,max:120}};
   function personalGoals(s) {
@@ -748,7 +752,7 @@ window.Training = (() => {
   function goalProgress(s,now=Date.now()) {
     const rows=activityRows(s,now).filter(x=>x.technique&&!x.reason),goals=personalGoals(s);
     const find=(id,block)=>Math.max(0,...rows.filter(x=>x.id===id&&x.block===block).map(x=>x.value));
-    const best={push:find('push','work'),plank:find('plank','work'),boxing:Math.max(0,...rows.filter(x=>x.block==='skill'&&items[x.id]?.family==='box'&&x.timed).map(x=>x.value)),hollow:Math.max(find('hollow','skill'),find('hollow','work')),angle:find('tuck-support','skill')};
+    const best={push:find('push','work'),plank:find('plank','work'),boxing:Math.max(0,...rows.filter(x=>x.block==='skill'&&items[x.id]?.family==='box'&&x.timed&&(!/^4\.[4-9](?:\.|$)/.test(x.release)||x.skillTrack)).map(x=>x.value)),hollow:Math.max(find('hollow','skill'),find('hollow','work')),angle:find('tuck-support','skill')};
     return Object.entries(goalSpecs).map(([id,g])=>({id,...g,target:goals[id],best:best[id]}));
   }
   return {muscleLabels,activityRows,weekReport,exerciseTrend,goalSpecs,personalGoals,saveGoals,goalProgress,skillResults,skillDose,skillGoals,splitMeasurements,saveSplit,adaptiveDose,exerciseHistory,prep,resetWork,restAfter,poseVerified:id=>verified.has(id),groups,modeName,breakdown,key,rollbackKey,levels,programs,defaults,backupDefaults,dateKey,dateFrom,goodDate,minute,
