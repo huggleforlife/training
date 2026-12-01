@@ -350,6 +350,20 @@
       return '<div class="skill-stat"><div><b>'+e(name)+'</b><small>'+(last?'Последний замер '+dateLabel(last.date):'Нет замеров')+(first&&last&&rows.length>1?' · изменение '+e((last.cm-first.cm).toFixed(1))+' см':'')+'</small></div><strong>'+(last?e(last.cm)+' см':'—')+'</strong></div>';
     }).join('')+'<p class="muted">Расстояние от таза до пола в одинаковой комфортной позиции. Замеряй после разогрева, с надёжной опорой, без попытки продавить шпагат. Достаточно раз в 2–4 недели.</p><form data-form="split"><label>Направление<select name="kind">'+Object.entries(T.skillGoals).map(([k,n])=>option(k,n,'frontLeft')).join('')+'</select></label><div class="form-grid"><label>Дата<input type="date" name="date" value="'+T.dateKey()+'" required></label><label>Расстояние, см<input name="cm" type="number" min="0" max="150" step=".1" required></label></div><button class="primary full">Записать замер</button></form></details></section>';
   }
+  function trendChart(series,unit) {
+    if(!series||series.points.length<2)return '<p class="muted">Для графика нужны два дня с одинаковой вариацией и нагрузкой.</p>';
+    const points=series.points.slice(-20),values=points.map(x=>x.value),lo=Math.min(...values)-1,hi=Math.max(...values)+1;
+    const dots=points.map((x,i)=>[15+290*i/(points.length-1),94-78*(x.value-lo)/(hi-lo)]);
+    return '<svg viewBox="0 0 320 110" class="chart" role="img" aria-label="Изменение лучшего подхода: '+e(points[0].value)+' — '+e(points.at(-1).value)+' '+e(unit)+'"><path d="M15 16H305 M15 55H305 M15 94H305" stroke="var(--line)" fill="none"/><polyline points="'+dots.map(p=>p.join(',')).join(' ')+'" stroke="var(--accent)" fill="none" stroke-width="2.5"/>'+dots.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="3" fill="var(--accent)"/>').join('')+'</svg><div class="line between"><small>'+dateLabel(points[0].date)+' · '+e(points[0].value)+' '+unit+'</small><small>'+dateLabel(points.at(-1).date)+' · '+e(points.at(-1).value)+' '+unit+'</small></div>';
+  }
+  function athleteReport() {
+    const now=Date.now(),w=T.weekReport(state,now),prev=T.weekReport(state,now,-1),goals=T.goalProgress(state,now);
+    const muscles=Object.entries(w.muscles).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]),max=Math.max(1,...muscles.map(([,n])=>n));
+    const delta=w.workSets-prev.workSets;
+    const dateEnd=T.dateFrom(w.until);dateEnd.setDate(dateEnd.getDate()-1);
+    const rows=goals.map(g=>'<div class="goal-row"><div class="line between"><b>'+e(g.name)+'</b><span>'+ (g.best?g.best+' / '+g.target+' '+g.unit:'Цель '+g.target+' '+g.unit)+'</span></div><progress max="'+g.target+'" value="'+Math.min(g.best,g.target)+'" aria-label="'+e(g.name)+'"></progress><small class="muted">'+(g.best>=g.target?'Цель выполнена по записям':g.best?'Лучший записанный результат':'Пока нет результата')+'</small></div>').join('');
+    return '<section class="card athlete-report"><div class="line between"><h2>Эта неделя</h2><small class="muted">'+dateLabel(w.from)+' – '+dateLabel(T.dateKey(dateEnd))+'</small></div><div class="report-grid"><div><small>Занятий завершено</small><strong>'+w.completed+'</strong></div><div><small>Рабочих подходов</small><strong>'+w.workSets+'</strong></div><div><small>Активных дней</small><strong>'+w.days+'</strong></div><div><small>Бокс</small><strong>'+Math.round(w.boxingSeconds/60)+' <small>мин</small></strong></div></div><p class="muted">Прошлая неделя: '+prev.workSets+' рабочих подходов. Сравнение текущей неполной недели с полной прошлой — справочное.</p><details class="settings-section"><summary><b>Нагрузка по группам</b><small>Фактически выполненные рабочие подходы</small></summary>'+ (muscles.length?muscles.map(([id,n])=>'<div class="muscle-row"><div class="line between"><span>'+e(T.muscleLabels[id])+'</span><b>'+n+'</b></div><div class="muscle-track"><span style="width:'+Math.round(n/max*100)+'%"></span></div></div>').join(''):'<p class="muted">Появится после записанных силовых подходов.</p>')+'<p class="muted">Каждый подход отнесён к одной основной группе. Косвенная нагрузка, разминка, пропуски и незаписанные старые подходы не учитываются. Это не оценка роста мышц.</p></details><details class="settings-section"><summary><b>Восстановление и масса</b></summary><p>Силовых дней: '+w.strengthDays+' · восстановительных занятий: '+w.recoverySessions+' · растяжка: '+Math.round(w.stretchSeconds/60)+' мин.</p><p>Тяжело отмечено: '+w.hardSets+' подходов'+(w.painSets?' · с болью: '+w.painSets:'')+'.</p><p class="muted">Отсутствие записей не доказывает восстановление. При боли остановись; при усталости не повышай нагрузку.</p><p>Средний записанный вес: '+(w.meanWeight==null?'—':w.meanWeight.toFixed(1)+' кг ('+w.weightCount+' замер.)')+'</p><p class="muted">Прошлая неделя: '+(prev.meanWeight==null?'—':prev.meanWeight.toFixed(1)+' кг')+'. Вес не обязателен для прогрессии.</p>'+(w.legacyCount||w.unclassified?'<p class="muted">Есть старые записи без подробной разбивки. Они сохранены, но не включены в точные показатели подходов.</p>':'')+'</details></section><details class="card settings-section"><summary><b>Мои цели</b><small>Сила, бокс и гимнастика</small></summary>'+rows+'<details><summary>Изменить цели</summary><form data-form="goals">'+goals.map(g=>'<label>'+e(g.name)+' · '+e(g.unit)+'<input name="'+g.id+'" type="number" min="1" max="'+g.max+'" step="1" value="'+g.target+'" required></label>').join('')+'<button class="primary full">Сохранить цели</button></form></details><p class="muted">Цели меняются вручную и не заставляют тренироваться до отказа. Бокс оценивается только по времени, не по качеству техники.</p></details>';
+  }
   function progress() {
     const history = T.records(state).slice().sort((a,b) => String(b.finishedAt || b.date).localeCompare(String(a.finishedAt || a.date)));
     const weights = state.weight.slice().sort((a,b) => a.date.localeCompare(b.date));
@@ -367,7 +381,7 @@
     return heading('ДНЕВНИК АТЛЕТА','Прогресс')+`<div class="stats">
       <section class="card"><small>Завершено занятий</small><strong>${done}</strong></section>
       <section class="card"><small>Вес ${last ? '· '+dateLabel(last.date) : ''}</small><strong>${last ? e(last.kg)+' <small>кг</small>' : '—'}</strong></section></div>
-      ${skillPanel()}<details class="card settings-section"><summary><b>Масса тела</b><small>Записывать необязательно</small></summary>${weights.length > 1 ? weightChart(weights) +
+      ${athleteReport()}${skillPanel()}<details class="card settings-section"><summary><b>Масса тела</b><small>Записывать необязательно</small></summary>${weights.length > 1 ? weightChart(weights) +
       `<p class="muted">Изменение с первой записи · ${e((last.kg - first.kg).toFixed(1))} кг</p>` : '<p class="muted">График появится после второй записи веса.</p>'}
       <p class="muted">Индивидуальная цель · ${e(state.settings?.goal ?? T.backupDefaults.goal)} кг</p>
       <form data-form="weight"><div class="form-grid"><label>Дата<input type="date" name="date" value="${T.dateKey()}" required></label>
@@ -379,13 +393,14 @@
       ${option('','Выбери упражнение',progressExercise)}${names.map(([id,n]) => option(id,n,progressExercise)).join('')}</select></label>
       ${recent.length ? `<p class="line">${bestSec ? pill('Лучшее удержание · '+bestSec+' сек') : ''}
         ${bestRep ? pill('С чистой техникой · '+bestRep+' повт.') : ''}${bestKg ? pill('Записанная нагрузка · '+bestKg+' кг') : ''}</p>` : ''}
+      ${progressExercise ? (()=>{const series=T.exerciseTrend(state,progressExercise);return series?'<h3>Динамика подходов</h3><p class="muted">'+(series.kg==null?'Без указанного отягощения':series.quantity+' × '+series.kg+' кг')+(series.sides?' · на сторону':'')+' · лучшая чистая запись за день.</p>'+trendChart(series,series.timed?'сек':'повт.'):'<p class="muted">Нет сопоставимых чистых силовых подходов.</p>';})() : ''}
       ${recent.map(l => `<div class="history-row">${dateLabel(l.date)} · ${e(resultText(l))}</div>`).join('')}` :
       '<p class="muted">Здесь появятся записанные подходы, удержания и повторения.</p>'}</section>
-      <section class="card"><h2>История тренировок</h2>${sessions.map(({r,d,entry}) => r ? `<details class="history-row"><summary>
+      <details class="card settings-section"><summary><b>История тренировок</b><small>Все сохранённые занятия</small></summary>${sessions.map(({r,d,entry}) => r ? `<details class="history-row"><summary>
       ${dateLabel(d)} · ${e(title(r))} ${r.finished ? '✓' : '· Не завершено'}</summary><p>${e(r.note || '')}</p>
       ${r.logs.map(l => `<div class="history-row"><b>${e(l.name)}</b><small>${e(resultText(l))}</small></div>`).join('')}</details>` :
       `<div class="line between history-row"><span>${dateLabel(d)} · ${e(T.legacyPlan(state,d).title)}${entry.finished ? ' ✓' : ''}</span>
-      ${action('open-legacy','Открыть','text',d)}</div>`).join('') || '<p class="muted">Завершённые и сохранённые занятия появятся здесь.</p>'}</section>
+      ${action('open-legacy','Открыть','text',d)}</div>`).join('') || '<p class="muted">Завершённые и сохранённые занятия появятся здесь.</p>'}</details>
       <section class="card"><h2>Питание и восстановление</h2><p>Для набора массы добавляй еду постепенно. Включай в рацион достаточное количество белка и давай себе время на сон и восстановление.</p>
       <p><a href="https://www.nhs.uk/live-well/healthy-weight/managing-your-weight/healthy-ways-to-gain-weight/" rel="noopener noreferrer" target="_blank">NHS · набор веса</a></p>
       <p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" rel="noopener noreferrer" target="_blank">ACSM 2026 · рекомендации по силовой нагрузке</a></p></section>`;
@@ -778,6 +793,7 @@
     const form=event.target, data=new FormData(form);
     if (!form.dataset.form) return;
     event.preventDefault();
+    if(form.dataset.form==='goals'){const values=Object.fromEntries(Object.keys(T.goalSpecs).map(k=>[k,Number(data.get(k))]));if(!change(s=>T.saveGoals(s,values))){announce('Проверь значения целей.');return;}paint('progress',false);return;}
     if(form.dataset.form==='split'){const cm=data.get('cm');if(cm==null||String(cm).trim()===''||!change(s=>T.saveSplit(s,String(data.get('kind')),Number(cm),String(data.get('date')))))return;paint('progress',false);return;}
     if (form.dataset.form === 'weight') {
       const date=String(data.get('date')),kg=Number(data.get('kg'));
