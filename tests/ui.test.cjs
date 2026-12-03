@@ -147,7 +147,7 @@ test('4.1 timer expiry, restart, next technique and explicit work across rest', 
   const x=ui();
   x.click('tab','profile');
   x.click('recommend','all');
-  assert.match(x.app.innerHTML,/Текущие настройки и черновик/);
+  assert.match(x.app.innerHTML,/Весь цикл: сейчас → после применения/);
   assert.match(x.app.innerHTML,/name="gear-dumbbell" type="checkbox" >/);
   assert.doesNotMatch(x.app.innerHTML,/name="minutes"/);
   assert.match(x.app.innerHTML,/Ориентировочное время/);
@@ -183,3 +183,18 @@ test('4.3 compact home and optional effort shortcuts',()=>{const x=ui({[key]:JSO
 test('4.5 progress shows weekly report and editable goals',()=>{const x=ui({[key]:JSON.stringify(v1)});x.click('tab','progress');assert.match(x.app.innerHTML,/Эта неделя/);assert.match(x.app.innerHTML,/Мои цели/);x.submit('goals',new Map(Object.entries({push:40,plank:90,boxing:150,hollow:25,angle:15})));assert.equal(x.saved().v4.goals.push,40);});
 
 test('4.6 profile priorities and cycle preview',()=>{const x=ui({[key]:JSON.stringify(v1)});x.click('tab','profile');assert.match(x.app.innerHTML,/Приоритеты Hybrid/);assert.match(x.app.innerHTML,/Весь цикл/);assert.match(x.app.innerHTML,/name="checkups"/);assert.match(x.app.innerHTML,/name="pullupReady"/);assert.doesNotMatch(x.app.innerHTML,/name="rest"/);});
+
+test('4.7 saving Hybrid priorities changes new plans and explicitly rebuilds an unstarted plan',()=>{
+ const x=ui({[key]:JSON.stringify(v1)});
+ const fields=new Map(Object.entries({'gear-body':'on','gear-dumbbell':'on','gear-mat':'on',weights:'5; 5',bandType:'loop',bandKg:'10',gripperKg:'45',program:'hybrid',intensity:'hard',readiness:'ready',level:'2',quiet:'on',floor:'on',steps:'on',reach:'on',cooldown:'on',goal:'65','priority-mass':'0','priority-abs':'2','priority-boxing':'0','priority-gym':'0','priority-neck':'0'}));
+ fields.getAll=()=>[];
+ x.click('tab','profile');x.submit('profile',fields);
+ assert.equal(x.saved().v4.profile.priorities.mass,0);assert.equal(x.saved().v4.profile.priorities.abs,2);
+ x.click('choose-day',0);x.click('begin');
+ const active=x.saved().v4.active;assert.ok(active.steps.filter(y=>y.block==='work').every(y=>x.context.TrainingCatalog.items[y.id].family==='core'));
+ x.click('tab','profile');fields.set('priority-mass','1');x.submit('profile',fields);
+ assert.deepEqual(x.saved().v4.active,active);
+ assert.match(x.app.innerHTML,/Пересобрать по текущему профилю/);
+ x.click('rebuild-active');
+ assert.ok(x.saved().v4.active.steps.some(y=>y.block==='work'&&x.context.TrainingCatalog.items[y.id].family==='push'));
+});

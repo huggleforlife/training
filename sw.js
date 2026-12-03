@@ -1,4 +1,4 @@
-const CACHE = 'training-60-65-v4-6-0';
+const CACHE = 'training-60-65-v4-7-0';
 const ROOT = self.registration.scope;
 const SHELL = new URL('index.html',ROOT).href;
 const REQUIRED = ['index.html','manifest.webmanifest','training.css','legacy.js','catalog.js','training.js','poses.js','app.js'];
