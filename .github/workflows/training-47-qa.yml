@@ -1,0 +1,17 @@
+name: Training 4.7 QA
+on:
+  push:
+    branches:
+      - qa/training-4.7
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check training.js && node --check app.js && node --check sw.js
+      - run: node --test tests/training.test.cjs tests/ui.test.cjs
