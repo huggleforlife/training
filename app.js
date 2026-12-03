@@ -16,7 +16,7 @@
     profile:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2z',
   };
   const gearIcons = {body:'◎', mat:'▤', dumbbell:'⇹', band:'∿', gripper:'✊', bar:'⊤', parallettes:'Π', support:'▰', wall:'▧',towel:'▱'};
-  const limits = {wrist:'Кисти', shoulder:'Плечи', knee:'Колени', back:'Спина', balance:'Равновесие'};
+  const limits = {neck:'Шея',wrist:'Кисти', shoulder:'Плечи', knee:'Колени', back:'Спина', balance:'Равновесие'};
   const effort = ['', 'Легко', 'В самый раз', 'Тяжело'];
   const disciplines = Object.entries(T.programs).filter(([id]) => id !== 'hybrid');
   const filters = {q:'',tag:'',muscle:'',gear:'',level:''};
@@ -106,7 +106,7 @@
     return '<section class="card calendar"><div class="line between"><h2>Твоя неделя</h2><small class="muted">Завершённые занятия</small></div><div class="calendar-grid">'+week+'</div><div class="calendar-stats"><div><small>Серия дней</small><strong>'+streak+'</strong></div><div><small>Дней с тренировками</small><strong>'+dates.size+'</strong></div><div><small>Всего занятий</small><strong>'+(completed.length+Object.values(state.sessions).filter(r=>r.finished).length)+'</strong></div></div></section>';
   }
   function home() {
-    const p=T.profile(state),a=T.active(state),today=T.build(state),program=T.programs[p.program],completed=T.records(state).filter(r=>r.finished),last=state.weight.at(-1);
+    const p=T.profile(state),a=T.active(state),today=T.build(state),program={...T.programs[p.program],days:T.daysFor(p)},completed=T.records(state).filter(r=>r.finished),last=state.weight.at(-1);
     const pending=Object.entries(state.sessions).filter(([,v])=>!v.finished&&(v.started||Object.keys(v.sets).length||Object.keys(v.values).length)).sort(([x],[y])=>y.localeCompare(x));
     const recent=completed.some(r=>{const elapsed=Date.now()-Date.parse(r.finishedAt||r.started);return elapsed>=0&&elapsed<24*3600000;});
     return heading('ТВОЯ ПОДГОТОВКА','Тренировки')+
@@ -133,7 +133,7 @@
   function planRows(plan) {
     const rows = new Map();
     plan.steps.forEach((x,i) => {
-      const key = [x.block,x.id,x.target,x.rest,x.tempo,x.kg,x.quantity,x.bandType,x.reserve].join('|');
+      const key = [x.block,x.id,x.target,x.rest,x.tempo,x.kg,x.quantity,x.bandType,x.reserve,x.calibration].join('|');
       const row = rows.get(key) || {...x,key,count:0,actualRests:new Set()};
       row.count++;
       row.actualRests.add(T.restAfter(plan.steps,i));
@@ -154,7 +154,7 @@
       ${[...new Set(plan.steps.map(x=>x.block))].map(block=>{
         const label = T.groups[block];
         const grouped = rows.filter(x=>x.block===block);
-        return grouped.length ? `<h3>${e(block==='work' ? 'Силовая работа' : label)}</h3><ul class="plan-list">${grouped.map(x=>`<li><b>${e(x.name)}</b><span class="plan-prescription">${x.count} × ${x.target} ${x.seconds?'сек':'повт.'}${x.sides?' на сторону':''}${x.kg!=null?' · '+e(x.kg)+' кг':''}</span><small>${e(x.reserve?'Запас '+x.reserve+' повт.':'')}${[...x.actualRests].some(Boolean) ? ' · паузы '+[...x.actualRests].filter(Boolean).sort((a,b)=>a-b).join(' / ')+' сек' : ''}</small>${x.progression ? `<br><small>${e(x.progression)}</small>` : ''}</li>`).join('')}</ul>` : '';
+        return grouped.length ? `<h3>${e(block==='work' ? 'Силовая работа' : label)}</h3><ul class="plan-list">${grouped.map(x=>`<li><b>${e(x.name)}</b><span class="plan-prescription">${x.calibration?'Контрольный подход':x.count+' × '+x.target+' '+(x.seconds?'сек':'повт.')}${x.sides?' на сторону':''}${x.kg!=null?' · '+e(x.kg)+' кг':''}</span><small>${e(x.reserve?'Запас '+x.reserve+' повт.':'')}${[...x.actualRests].some(Boolean) ? ' · паузы '+[...x.actualRests].filter(Boolean).sort((a,b)=>a-b).join(' / ')+' сек' : ''}</small>${x.progression ? `<br><small>${e(x.progression)}</small>` : ''}</li>`).join('')}</ul>` : '';
       }).join('')}
       ${plan.missing.length ? `<h3>Недостающая работа</h3><ul>${plan.missing.map(x=>`<li>${e(x)}</li>`).join('')}</ul>` : ''}
       ${Object.keys(plan.excluded).length ? `<details><summary>Другие варианты и причины недоступности</summary><ul>${Object.entries(plan.excluded).map(([id,reasons])=>`<li>${e(C.items[id].name)} · ${e(reasons.join(', '))}</li>`).join('')}</ul></details>` : ''}
@@ -201,7 +201,7 @@
       <p><b>Как изменить нагрузку</b> · ${e(planned ? 'Используй подсказку к назначению и доступные замены.' : easier ? 'Попробуй «'+easier.name+'».' : 'Начни с меньшей амплитуды и снизь темп.')}
       ${e(planned ? '' : harder ? ' Когда движение даётся уверенно, оцени «'+harder.name+'».' : ' Увеличивай нагрузку только при устойчивой технике.')}</p>
       <p class="muted">При боли, головокружении или недомогании прерви подход.</p>
-      ${source ? `<a href="${e(source[1])}" rel="noopener noreferrer" target="_blank">${e(source[0])}</a> <small>· ${e(x.sourceStatus)}</small>` : '<small>Источник для этого варианта требует проверки.</small>'}
+      ${!x.pose?'<small>Наглядная демонстрация пока не готова. Следуй инструкции или замени упражнение.</small>':''}
       </div></details>`;
   }
   function timer(a) {
@@ -249,7 +249,7 @@
       ${last ? `<p class="muted past">Ранее · ${e(resultText(last))}</p>` : ''}
       ${a.phase === 'prep' ? `${technique(card,x.side === 'правая') || (x.tip ? '<p>'+e(x.tip)+'</p>' : '')}
       ${action('work','Начать '+(x.seconds ? 'таймер' : 'подход'),'primary full')}
-      ${x.slot && !alternate ? action('alternatives','Заменить упражнение','secondary full') : ''}
+      ${x.slot && !x.calibration && !alternate ? action('alternatives','Заменить упражнение','secondary full') : ''}
       ${alternate ? replacements(a) : ''}` : `
       ${x.seconds ? timer(a) : `<p class="muted">Двигайся плавно. В силовом подходе оставляй ${intensity.reserve} повторения в запасе.</p>`}
       <div class="form-grid"><label>${x.seconds ? 'Факт, секунд' : 'Факт, повторений'}${perSide ? ' на сторону':''}
@@ -267,14 +267,14 @@
     const stoppedForPain = a.logs.some(log=>log.id===x.id && log.reason==='Боль');
     return `<section class="card exercise-card"><div class="line between"><small class="eyebrow">${e(x.group)}</small>
       ${pill('Подход '+x.set+' / '+x.total)}</div><h1>${e(x.name)}</h1>
-      <div class="target"><strong>${x.target}</strong><div>${x.seconds?'секунд':'повторений'}${x.sides?' на сторону':''}${x.kg!=null?'<br>'+e(x.kg)+' кг':''}</div></div><p class="muted dose">${e([x.tempo,x.reserve?'Запас '+x.reserve+' повт.':'',T.restAfter(a.steps,a.cursor)?'Отдых '+T.restAfter(a.steps,a.cursor)+' сек':''].filter(Boolean).join(' · '))}</p>
+      <div class="target"><strong>${x.calibration?'Тест':x.target}</strong><div>${x.calibration?'Чистые повторы с запасом':x.seconds?'секунд':'повторений'}${x.sides?' на сторону':''}${x.kg!=null?'<br>'+e(x.kg)+' кг':''}</div></div><p class="muted dose">${e([x.tempo,x.reserve?'Запас '+x.reserve+' повт.':'',T.restAfter(a.steps,a.cursor)?'Отдых '+T.restAfter(a.steps,a.cursor)+' сек':''].filter(Boolean).join(' · '))}</p>
       <p class="muted">${e(guidance(x))} При боли, головокружении или недомогании остановись. Боль и крепатура не показатель результата.</p>
       ${x.progression ? `<p class="muted">${e(x.progression)}</p>` : ''}
       ${x.seconds && x.sides ? `<p id="side-cue">${sideCue(a,x)}</p>` : ''}
       ${inWork && x.seconds ? timer(a)+action('reset-work','Сбросить таймер','secondary full') : ''}
       ${!inWork ? (stoppedForPain ? '<p class="callout">Это движение уже вызвало боль сегодня. Пропусти его или закончи занятие.</p>' : action('work',x.seconds ? 'Начать таймер' : 'Начать подход','primary full')) : `
-      ${action('target','Выполнил назначение','primary full')}
-      ${['work','skill','stretch'].includes(x.block) ? '<div class="effort-quick">'+action('target','Было легко','secondary','easy')+action('target','Было тяжело','secondary','hard')+'</div>' : ''}
+      ${x.calibration?'<label>Чистых повторений (до 30)<input id="calibration-actual" type="number" min="1" max="30" inputmode="numeric" placeholder="Фактическое число"></label>'+action('calibration','Сохранить контрольный подход','primary full'):action('target','Выполнил назначение','primary full')}
+      ${!x.calibration&&['work','skill','stretch'].includes(x.block) ? '<div class="effort-quick">'+action('target','Было легко','secondary','easy')+action('target','Было тяжело','secondary','hard')+'</div>' : ''}
       <details class="instructions" data-actual><summary>Не смог выполнить / уточнить результат</summary>
       <div class="form-grid"><label>${x.seconds ? 'Факт, секунд' : 'Факт, повторений'}${x.sides?' на сторону':''}
       <input id="actual" type="number" min="0" max="${x.seconds?3600:200}" value="${e(a.draftRep ?? x.target)}" data-draft="draftRep"></label>
@@ -283,8 +283,8 @@
       <label>Усилие<select id="effort" data-draft="draftEffort">${effort.map(k=>option(k,k || 'Не указано',a.draftEffort ?? '')).join('')}</select></label>
       <label class="check"><input id="technique" type="checkbox" data-draft="draftTechnique" ${a.draftTechnique?'checked':''}> Техника сохранялась до конца</label>
       ${action('mark','Записать фактический результат','secondary full')}</details>`}
-      ${stepTechnique(x)}
-      ${x.slot && !alternate ? action('alternatives','Заменить упражнение','secondary full') : ''}
+      ${stepTechnique(x,!inWork)}
+      ${x.slot && !x.calibration && !alternate ? action('alternatives','Заменить упражнение','secondary full') : ''}
       ${alternate ? replacements(a) : ''}
       <div class="line between">${action('skip','Пропустить шаг','text')}${action('abort','Закончить досрочно','text')}</div></section>`;
   }
@@ -317,7 +317,7 @@
     const q = filters.q.trim().toLowerCase().replaceAll('ё','е');
     const items = Object.values(C.items).filter(x =>
       (!q || [x.name,x.primary,x.secondary,...x.tags.map(t => T.programs[t]?.name)].join(' ').toLowerCase().replaceAll('ё','е').includes(q))
-      && (!filters.tag || x.tags.includes(filters.tag)) && (!filters.muscle || x.primary.split(', ').includes(filters.muscle))
+      && (!filters.tag || (filters.tag==='general'?x.tags.some(v=>['strength','core','mobility','gym'].includes(v)):x.tags.includes(filters.tag))) && (!filters.muscle || x.primary.split(', ').includes(filters.muscle))
       && (!filters.gear || (filters.gear === 'body' ? x.gear.every(g => g === 'body') : x.gear.includes(filters.gear)))
       && (!filters.level || x.level === Number(filters.level)));
     return `<p class="muted" role="status">Найдено упражнений · ${items.length}</p>
@@ -358,11 +358,12 @@
   }
   function athleteReport() {
     const now=Date.now(),w=T.weekReport(state,now),prev=T.weekReport(state,now,-1),goals=T.goalProgress(state,now);
-    const muscles=Object.entries(w.muscles).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]),max=Math.max(1,...muscles.map(([,n])=>n));
+    const muscles=Object.entries(w.muscles).filter(([id,n])=>n>0||w.secondary[id]>0).sort((a,b)=>b[1]-a[1]),max=Math.max(1,...muscles.map(([id,n])=>n+w.secondary[id]));
     const delta=w.workSets-prev.workSets;
+    const checks=T.activityRows(state,now).filter(x=>x.calibration&&x.technique&&!x.reason).sort((a,b)=>b.at-a.at).slice(0,5);
     const dateEnd=T.dateFrom(w.until);dateEnd.setDate(dateEnd.getDate()-1);
     const rows=goals.map(g=>'<div class="goal-row"><div class="line between"><b>'+e(g.name)+'</b><span>'+ (g.best?g.best+' / '+g.target+' '+g.unit:'Цель '+g.target+' '+g.unit)+'</span></div><progress max="'+g.target+'" value="'+Math.min(g.best,g.target)+'" aria-label="'+e(g.name)+'"></progress><small class="muted">'+(g.best>=g.target?'Цель выполнена по записям':g.best?'Лучший записанный результат':'Пока нет результата')+'</small></div>').join('');
-    return '<section class="card athlete-report"><div class="line between"><h2>Эта неделя</h2><small class="muted">'+dateLabel(w.from)+' – '+dateLabel(T.dateKey(dateEnd))+'</small></div><div class="report-grid"><div><small>Занятий завершено</small><strong>'+w.completed+'</strong></div><div><small>Рабочих подходов</small><strong>'+w.workSets+'</strong></div><div><small>Активных дней</small><strong>'+w.days+'</strong></div><div><small>Бокс</small><strong>'+Math.round(w.boxingSeconds/60)+' <small>мин</small></strong></div></div><p class="muted">Прошлая неделя: '+prev.workSets+' рабочих подходов. Сравнение текущей неполной недели с полной прошлой — справочное.</p><details class="settings-section"><summary><b>Нагрузка по группам</b><small>Фактически выполненные рабочие подходы</small></summary>'+ (muscles.length?muscles.map(([id,n])=>'<div class="muscle-row"><div class="line between"><span>'+e(T.muscleLabels[id])+'</span><b>'+n+'</b></div><div class="muscle-track"><span style="width:'+Math.round(n/max*100)+'%"></span></div></div>').join(''):'<p class="muted">Появится после записанных силовых подходов.</p>')+'<p class="muted">Каждый подход отнесён к одной основной группе. Косвенная нагрузка, разминка, пропуски и незаписанные старые подходы не учитываются. Это не оценка роста мышц.</p></details><details class="settings-section"><summary><b>Восстановление и масса</b></summary><p>Силовых дней: '+w.strengthDays+' · восстановительных занятий: '+w.recoverySessions+' · растяжка: '+Math.round(w.stretchSeconds/60)+' мин.</p><p>Тяжело отмечено: '+w.hardSets+' подходов'+(w.painSets?' · с болью: '+w.painSets:'')+'.</p><p class="muted">Отсутствие записей не доказывает восстановление. При боли остановись; при усталости не повышай нагрузку.</p><p>Средний записанный вес: '+(w.meanWeight==null?'—':w.meanWeight.toFixed(1)+' кг ('+w.weightCount+' замер.)')+'</p><p class="muted">Прошлая неделя: '+(prev.meanWeight==null?'—':prev.meanWeight.toFixed(1)+' кг')+'. Вес не обязателен для прогрессии.</p>'+(w.legacyCount||w.unclassified?'<p class="muted">Есть старые записи без подробной разбивки. Они сохранены, но не включены в точные показатели подходов.</p>':'')+'</details></section><details class="card settings-section"><summary><b>Мои цели</b><small>Сила, бокс и гимнастика</small></summary>'+rows+'<details><summary>Изменить цели</summary><form data-form="goals">'+goals.map(g=>'<label>'+e(g.name)+' · '+e(g.unit)+'<input name="'+g.id+'" type="number" min="1" max="'+g.max+'" step="1" value="'+g.target+'" required></label>').join('')+'<button class="primary full">Сохранить цели</button></form></details><p class="muted">Цели меняются вручную и не заставляют тренироваться до отказа. Бокс оценивается только по времени, не по качеству техники.</p></details>';
+    return '<section class="card athlete-report"><div class="line between"><h2>Эта неделя</h2><small class="muted">'+dateLabel(w.from)+' – '+dateLabel(T.dateKey(dateEnd))+'</small></div><div class="report-grid"><div><small>Занятий завершено</small><strong>'+w.completed+'</strong></div><div><small>Рабочих подходов</small><strong>'+w.workSets+'</strong></div><div><small>Активных дней</small><strong>'+w.days+'</strong></div><div><small>Бокс</small><strong>'+Math.round(w.boxingSeconds/60)+' <small>мин</small></strong></div></div><p class="muted">Прошлая неделя: '+prev.workSets+' рабочих подходов. Сравнение текущей неполной недели с полной прошлой — справочное.</p><details class="settings-section"><summary><b>Нагрузка по группам</b><small>Фактически выполненные рабочие подходы</small></summary>'+ (muscles.length?muscles.map(([id,n])=>'<div class="muscle-row"><div class="line between"><span>'+e(T.muscleLabels[id])+'</span><b>'+n+' прям. · '+w.secondary[id]+' косв.</b></div><div class="muscle-track"><span style="width:'+Math.round(n/max*100)+'%"></span><i style="width:'+Math.round(w.secondary[id]/max*100)+'%"></i></div></div>').join(''):'<p class="muted">Появится после записанных силовых подходов.</p>')+'<p class="muted">Каждый подход считается один раз в общей сумме. Прямые и косвенные группы показаны отдельно по приблизительной классификации движений. Разминка, пропуски и старые неразмеченные записи не включены. Изометрия шеи — короткие удержания, не эквивалент тяжёлых подходов.</p></details><details class="settings-section"><summary><b>Восстановление и масса</b></summary><p>Силовых дней: '+w.strengthDays+' · восстановительных занятий: '+w.recoverySessions+' · растяжка: '+Math.round(w.stretchSeconds/60)+' мин.</p><p>Тяжело отмечено: '+w.hardSets+' подходов'+(w.painSets?' · с болью: '+w.painSets:'')+'.</p><p class="muted">Отсутствие записей не доказывает восстановление. При боли остановись; при усталости не повышай нагрузку.</p><p>Средний записанный вес: '+(w.meanWeight==null?'—':w.meanWeight.toFixed(1)+' кг ('+w.weightCount+' замер.)')+'</p><p class="muted">Прошлая неделя: '+(prev.meanWeight==null?'—':prev.meanWeight.toFixed(1)+' кг')+'. Вес не обязателен для прогрессии.</p>'+(w.legacyCount||w.unclassified?'<p class="muted">Есть старые записи без подробной разбивки. Они сохранены, но не включены в точные показатели подходов.</p>':'')+'</details></section><details class="card settings-section"><summary><b>Мои цели</b><small>Сила, бокс и гимнастика</small></summary>' +rows+'<details><summary>Контрольные подходы</summary>'+(checks.length?checks.map(x=>'<div class="line between history-row"><span>'+e(x.name)+' · '+e(dateLabel(x.date))+'</span><b>'+x.value+' повт.</b></div>').join(''):'<p class="muted">Пока нет записанных контрольных подходов.</p>')+'</details><details><summary>Изменить цели</summary><form data-form="goals">'+goals.map(g=>'<label>'+e(g.name)+' · '+e(g.unit)+'<input name="'+g.id+'" type="number" min="1" max="'+g.max+'" step="1" value="'+g.target+'" required></label>').join('')+'<button class="primary full">Сохранить цели</button></form></details><p class="muted">Цели меняются вручную и не заставляют тренироваться до отказа. Бокс оценивается только по времени, не по качеству техники.</p></details>';
   }
   function progress() {
     const history = T.records(state).slice().sort((a,b) => String(b.finishedAt || b.date).localeCompare(String(a.finishedAt || a.date)));
@@ -402,8 +403,8 @@
       `<div class="line between history-row"><span>${dateLabel(d)} · ${e(T.legacyPlan(state,d).title)}${entry.finished ? ' ✓' : ''}</span>
       ${action('open-legacy','Открыть','text',d)}</div>`).join('') || '<p class="muted">Завершённые и сохранённые занятия появятся здесь.</p>'}</details>
       <section class="card"><h2>Питание и восстановление</h2><p>Для набора массы добавляй еду постепенно. Включай в рацион достаточное количество белка и давай себе время на сон и восстановление.</p>
-      <p><a href="https://www.nhs.uk/live-well/healthy-weight/managing-your-weight/healthy-ways-to-gain-weight/" rel="noopener noreferrer" target="_blank">NHS · набор веса</a></p>
-      <p><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823/" rel="noopener noreferrer" target="_blank">ACSM 2026 · рекомендации по силовой нагрузке</a></p></section>`;
+      
+      </section>`;
   }
   function weightChart(weights) {
     const lo = Math.min(...weights.map(x=>x.kg))-.25, hi = Math.max(...weights.map(x=>x.kg))+.25;
@@ -417,11 +418,11 @@
   let profileDraft;
   const gearHelp = {
     body:'Разрешает упражнения с движением собственного тела, включая варианты с отягощением.',
-    mat:'Для удобства упражнений на полу. Место на полу задаётся отдельно.',
+    mat:'Для комфорта на полу; сам по себе коврик не увеличивает нагрузку. Место на полу задаётся отдельно.',
     dumbbell:'Разрешает жимы, тяги и работу ног с указанным весом.',
     band:'Разрешает тягу и сгибания при совместимом типе длинной резины.',
     gripper:'Разрешает один подход на хват после проверки готовности и 48 ч отдыха.',
-    bar:'Открывает варианты с турником в библиотеке. Автоплан оставляет их для отдельного выбора.',
+    bar:'Турник добавляет опоры. Подтягивания только после отдельного подтверждения безопасности и готовности.',
     parallettes:'Две низкие устойчивые гимнастические ручки на полу для упоров и подготовки к L-sit.',
     support:'Прочная неподвижная скамья или стол. Поднимает руки выше пола для облегчённых отжиманий; помогает удерживать равновесие.',
     wall:'Открывает отжимания от стены и лёгкую работу лопаток.',
@@ -448,11 +449,12 @@
       <p>Рекомендуемый профиль: Hybrid, средняя нагрузка. Время рассчитывается по упражнениям и отдыху. Проверь наличие коврика, двух гантелей по 5 кг, тип длинной резины 10 кг и кистевой эспандер 45 кг. Отметь подтверждённый инвентарь вручную.</p>
       <p><b>${recommendedDose ? 'Рекомендуемые направление и интенсивность' : 'Пользовательское назначение'}</b></p>
       ${recommend('all','Рекомендуемые настройки')}
-      ${select('program','Направление',Object.entries(T.programs).map(([k,v])=>[k,v.name]),p.program,
-        'Hybrid сочетает силу, бокс и подготовку к шпагату. Масса ставит силу первой, Бокс — технику, Гимнастика — опоры, Корпус — устойчивость, Мобильность — диапазон движения. Прогресс циклов хранится отдельно.')}
+      ${select('program','Направление',Object.entries(T.programs).filter(([k])=>k!=='mobility'||p.program==='mobility').map(([k,v])=>[k,v.name]),p.program,
+        'Общая подготовка — всё тело без специальных навыков. Hybrid позволяет сочетать цели и выбирать приоритеты. Пресс — самостоятельное направление; гибкость входит в гимнастику и бокс.')}
       ${recommend('program')}
+      <details class="settings-section" ${p.program==='hybrid'?'open':''}><summary><b>Приоритеты Hybrid</b><small>0 — выключить, 1 — обычный, 2 — повышенный</small></summary>${Object.entries(T.priorityLabels).map(([k,n])=>select('priority-'+k,n,[[0,'Выключено'],[1,'Обычный'],[2,'Приоритет']],p.priorities[k],k==='neck'?'Только мягкая изометрия; приоритет добавляет трапеции при наличии гантелей. Не выполнять при проблемах с шеей.':'Изменяет число и состав целевых блоков в цикле.')).join('')}</details>
       ${select('intensity','Интенсивность',Object.entries(T.levels).map(([k,v])=>[k,v.name]),p.intensity,
-        'Лёгкая: 1–2 подхода и 3–4 повтора в запасе. Средняя: 2–3 и запас 2–3. Жёсткая: до 3–4 подходов, медленный возврат, запас 1–2 и отдых от 90 сек.')}
+        'Лёгкая — проще движения и меньше объём. Средняя — умеренная работа. Жёсткая — более сложные доступные вариации и запас 1–2 повтора; отдых рассчитывается автоматически.')}
       ${recommend('intensity')}
       ${select('readiness','Готовность',[['ready','Готов к нагрузке'],['tired','Есть усталость'],['recovery','Выбираю восстановление']],p.readiness,
         'Усталость показывает предупреждение. Восстановление по выбору ставит мягкие движения и сохраняет позицию цикла, кроме запланированного дня восстановления.')}
@@ -461,12 +463,10 @@
       ${select('level','Уровень техники',[[1,'Осваиваю движения'],[2,'Базовая техника освоена']],p.level,
         'Уровень влияет на боксерские комбинации, баланс и гимнастическую опору. Обычные силовые упражнения доступны на обоих уровнях.')}
       ${recommend('level')}
-      <label>Недавний максимум чистых отжиманий<input name="pushupCapacity" type="number" min="0" max="100" value="${e(p.pushupCapacity ?? '')}">
-      ${hint('Необязательно. Введи число из недавнего опыта без нового теста до отказа. Меньше 4 исключает полную вариацию. При большем числе цель учитывает запас.')}</label>
-      ${recommend('pushupCapacity','Очистить калибровку')}</section>
+      <label class="check"><input type="checkbox" name="checkups" ${p.checkups!==false?'checked':''}> Контрольные подходы</label><p class="muted">Контрольный подход появляется в цикле автоматически. Запиши чистые повторения с запасом 1–2; до отказа не нужно.</p></section>
       <details class="card settings-section"><summary><b>Инвентарь</b><small>Гантели, резина, опора и другое</small></summary><div class="gear-grid">${gear}</div>
       <label>Вес каждой гантели, кг<input name="weights" placeholder="5; 5" value="${e(p.weights.join('; '))}">
-      ${hint('Укажи через точку с запятой. Для парных движений нужна пара одинакового веса. План выбирает самый лёгкий подходящий вес.')}</label>
+      ${hint('Укажи через точку с запятой. Для парных движений нужна пара одинакового веса. Сначала безопасный вес, затем небольшой шаг повышения после уверенных записей.')}</label>
       ${recommend('weights')}
       ${select('bandType','Тип длинной резины',[['','Уточни тип'],...Object.entries(bandTypes)],p.bandType,
         'Петля и трубка подходят для тяги к поясу. Для сгибания рук нужна трубка с ручками. Подтверди тип перед включением резины.')}
@@ -476,16 +476,15 @@
       ${hint('Номинал производителя. Изменение номинала снимает подтверждение готовности.')}</label>${recommend('gripperKg')}
       <label class="check"><input type="checkbox" name="gripReady" ${p.gripReady?'checked':''}> Могу плавно сжать и разжать 4 раза каждой рукой без боли и с запасом</label>
       ${hint('Включай после проверки на этом эспандере. Пропусти хват при боли или необходимости дожимать рывком.')}${recommend('gripReady','Снять подтверждение')}
-      <label>Другой инвентарь<textarea name="additional" maxlength="240" rows="2">${e(p.additional)}</textarea>
-      ${hint('Свободная заметка. План использует флажки и числовые поля инвентаря.')}</label></details>
+      <label class="check"><input type="checkbox" name="pullupReady" ${p.pullupReady?'checked':''}> Турник надёжно закреплён, могу выполнить минимум 3 чистых подтягивания и безопасно сойти</label>${hint('Включай только при наличии безопасного турника. Подтягивания доступны при освоенной технике.')}<label>Другой инвентарь<textarea name="additional" maxlength="240" rows="2">${e(p.additional)}</textarea>
+      ${hint('Свободная заметка; не меняет назначения автоматически. Для изменения плана используй флажки и числовые поля.')}</label></details>
       <details class="card settings-section"><summary><b>Условия и безопасность</b><small>Место и ограничения</small></summary>${recommend('space','Рекомендуемые условия')}
       ${spaceFields.map(([id,label,help])=>`<label class="check"><input type="checkbox" name="${id}" ${(p[id] ?? true)?'checked':''}> ${label}</label>${hint(help)}`).join('')}
       <fieldset><legend>Исключить нагрузку на</legend>
       ${hint('Флажки убирают движения, нагружающие выбранную область или требующие равновесия. При боли остановись.')}
       ${Object.entries(limits).map(([id,n])=>`<label class="check"><input type="checkbox" name="avoid" value="${id}" ${p.avoid.includes(id)?'checked':''}> ${n}</label>`).join('')}</fieldset></details>
       <details class="card settings-section"><summary><b>Отдых и дневник</b><small>Паузы, вес, звук</small></summary>
-      ${select('rest','Силовой отдых',[...new Set([60,75,90,120,150,180,Number(settings.rest)])].filter(Number.isFinite).sort((a,b)=>a-b).map(n=>[n,n+' сек']),Number(settings.rest),
-        'Задаёт паузу между подходами. Минимум 60 сек, в жёстком режиме 90. Более длинные паузы увеличивают длительность, но не сокращают подходы.')}${recommend('rest')}
+      <p class="muted">Отдых автоматический: для тяжёлых базовых движений до 150 сек, для вспомогательных обычно 60–90 сек. Таймер можно продлить.</p>
       <label>Цель веса тела, кг<input type="number" name="goal" min="20" max="300" step="0.1" value="${e(settings.goal)}">
       ${hint('Используется в графике дневника. Записи текущего веса также служат для наблюдения за динамикой. Оба значения оставляют нагрузку прежней: масса тела сама по себе не определяет силу.')}</label>
       <label class="check"><input type="checkbox" name="sound" ${settings.sound?'checked':''}> Звуковой сигнал и вибрация</label>
@@ -506,8 +505,11 @@
       const count = row.count - (to.find(x=>x.key===row.key)?.count || 0);
       return count > 0 ? [`<li>${e(row.name)} × ${count} · ${e(doseLabel(row))}</li>`] : [];
     });
-    const added = differences(newRows,oldRows), removed = differences(oldRows,newRows);
-    return `<h3>Сейчас · ${e(current.title)}</h3>${planSummary(current)}
+    const added=differences(newRows,oldRows),removed=differences(oldRows,newRows);
+    const cycleRows=s=>T.daysFor(T.profile(s)).map((_,d)=>T.build(s,now,d));
+    const totals=plans=>({work:plans.flatMap(p=>p.steps).filter(x=>x.block==='work').length,abs:plans.flatMap(p=>p.steps).filter(x=>x.block==='work'&&C.items[x.id]?.family==='core').length,box:plans.flatMap(p=>p.steps).filter(x=>C.items[x.id]?.family==='box').length,gym:plans.flatMap(p=>p.steps).filter(x=>x.block==='skill'&&C.items[x.id]?.family!=='box').length,neck:plans.flatMap(p=>p.steps).filter(x=>C.items[x.id]?.family==='neck').length});
+    const oldTotal=totals(cycleRows(state)),newTotal=totals(cycleRows(candidate));
+    return `<h3>Весь цикл: сейчас → после применения</h3><p>Рабочие подходы: ${oldTotal.work} → ${newTotal.work} · пресс: ${oldTotal.abs} → ${newTotal.abs} · бокс: ${oldTotal.box} → ${newTotal.box} · гимнастика: ${oldTotal.gym} → ${newTotal.gym} · шея: ${oldTotal.neck} → ${newTotal.neck}</p><p class="muted">Это расчёт будущего цикла, а не фактическая статистика. Часть опций действует лишь на отдельные дни.</p><h3>Сейчас · ${e(current.title)}</h3>${planSummary(current)}
       <details><summary>Текущие упражнения и причины исключений</summary>${planDetails(current)}</details>
       <h3>Черновик · ${e(draft.title)}</h3>${planSummary(draft)}
       ${added.length ? '<h4>Добавится</h4><ul>'+added.join('')+'</ul>' : ''}
@@ -522,15 +524,17 @@
     const candidate = {...state,v4:{...state.v4,profile:{...state.v4.profile}}}, p = candidate.v4.profile;
     p.gear = Object.fromEntries(Object.keys(C.equip).map(id=>[id,data.has('gear-'+id)]));
     p.weights = weights;
-    for (const k of ['quiet','floor','steps','reach','gripReady','cooldown']) p[k]=data.has(k);
+    for (const k of ['quiet','floor','steps','reach','gripReady','cooldown','pullupReady','checkups']) p[k]=data.has(k);
     for (const k of ['level','bandKg','gripperKg']) p[k]=Number(data.get(k));
     for (const k of ['additional','bandType','program','intensity','readiness']) if (data.has(k)) p[k]=String(data.get(k));
-    p.pushupCapacity = data.get('pushupCapacity') ? Number(data.get('pushupCapacity')) : null;
+    const priorities=Object.fromEntries(Object.keys(T.priorityLabels).map(k=>[k,data.has('priority-'+k)?Number(data.get('priority-'+k)):T.profile(state).priorities[k]]));
+    if(p.program==='hybrid'&&!Object.values(priorities).some(Boolean))return null;
+    p.priorities=T.normalizePriorities(priorities);if(!p.gear.bar)p.pullupReady=false;
     if ((p.pushupCapacity != null &&
       (!Number.isInteger(p.pushupCapacity) || p.pushupCapacity < 0 || p.pushupCapacity > 100)) ||
       !(p.bandKg > 0 && p.bandKg <= 100) || !(p.gripperKg > 0 && p.gripperKg <= 200)) return null;
     p.avoid = data.getAll('avoid');
-    candidate.settings = {...state.settings,sound:data.has('sound'),rest:Number(data.get('rest')),goal:Number(data.get('goal'))};
+    candidate.settings = {...state.settings,sound:data.has('sound'),goal:Number(data.get('goal'))};
     return candidate;
   }
   function previewInput(input) {
@@ -685,9 +689,10 @@
       break;
     }
     case 'resume': unlock(); paint('workout'); tick(); break;
+    case 'calibration': {const x=a?.steps[a.cursor],input=document.querySelector('#calibration-actual'),n=Number(input?.value);if(!x?.calibration||a.phase!=='work'||!Number.isInteger(n)||n<1||n>30){announce('Введи фактическое число от 1 до 30.');break;}go((s,current)=>T.mark(current,{value:n,kg:x.kg,technique:true,effort:'В самый раз'}));break;}
     case 'target': {
       const x = a?.steps[a.cursor];
-      if (!a?.release || a.phase !== 'work' || !x) break;
+      if (!a?.release || a.phase !== 'work' || !x || x.calibration) break;
       if (x.seconds && T.remaining(a) && !confirm('Таймер ещё идёт. Записать полный назначенный интервал?')) break;
       go((s,current)=>T.mark(current,{value:x.target,kg:x.kg,technique:true,effort:value==='easy'?'Легко':value==='hard'?'Тяжело':'В самый раз'}));
       break;
@@ -802,7 +807,7 @@
       return;
     }
     const candidate = readProfile(data);
-    if (!candidate) { announce('Проверь числовые поля и список гантелей.'); return; }
+    if (!candidate) { announce('Проверь числовые поля, список гантелей и оставь хотя бы один приоритет Hybrid.'); return; }
     if (commit(candidate)) {
       profileDraft = undefined;
       announce('Профиль сохранён.');

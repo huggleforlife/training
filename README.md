@@ -51,3 +51,13 @@ Adaptive training uses completed exercise exposures, matching equipment load and
 
 ## 4.5.1
 Графики сравнивают только одинаковый вес, количество снарядов, тип резины и темп. Даты подходов учитывают реальное время записи, в том числе переход через полночь. Короткие технические упражнения не сбивают адаптивную длительность раунда в новых версиях. Данные дневника сохранены.
+
+
+## 4.6
+Hybrid configurable priorities (mass/abs/boxing/gym/neck); general preparation; direct abdominal work; automatic rest; optional rotation of clean-repetition calibration, no failure; gentle optional neck work. Russian UI, external exercise links removed. Sources for development: ACSM 2026 https://pubmed.ncbi.nlm.nih.gov/41843416/; rest https://pubmed.ncbi.nlm.nih.gov/39205815/; Russian https://t-j.ru/abs-workouts/ ; https://t-j.ru/rest-for-muscles/ ; https://mi-clinic.ru/blog/uprazhneniya-dlya-shei/ . Visuals for new movements pending. Existing storage unchanged.
+
+### Проверка 4.6
+Нагрузка Hybrid пересчитана по 242 непустым комбинациям приоритетов и двум наборам оборудования. Обычный пресс: 10 прямых подходов; повышенный: 14 (Hard, пример профиля, без истории). Контрольный подход пересчитывает оставшиеся подходы того же движения; не включён в сравнение обычных подходов. Отдельно прямые и косвенные группы. Подтягивания требуют подтверждения. Новые визуальные демонстрации не готовы; в приложении остаются встроенные текстовые инструкции, внешние ссылки на упражнения убраны.
+
+#### Проверка влияния настроек
+Сравнение полного цикла при одном изменении в профиле (с полным инвентарём, Hard): {"program":true,"intensity":true,"level":true,"readiness":true,"floor":true,"steps":true,"reach":true,"quiet":false,"cooldown":true,"checkups":false,"weights":true,"bandKg":true,"bandType":false,"gripperKg":true,"gripReady":true,"pullupReady":true,"avoid":true,"additional":false,"gear.body":true,"gear.dumbbell":true,"gear.band":true,"gear.mat":false,"gear.gripper":true,"gear.bar":true,"gear.parallettes":true,"gear.support":true,"gear.wall":true,"gear.towel":false,"priority.mass":true,"priority.abs":true,"priority.boxing":true,"priority.gym":true,"priority.neck":true}. Значение false означает отсутствие различия в этом конкретном сценарии; инвентарь применяется только при подходящей задаче, а не для искусственного изменения плана. Коврик и заметки не влияют на дозировку. Все тесты генератора проверены программно; визуальная проверка iPhone и полный Node suite не выполнены в этом сеансе.

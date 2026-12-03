@@ -206,3 +206,6 @@ details > summary { min-height: 44px; cursor: pointer; padding: .58rem .05rem; }
 
 /* 4.5 compact analytics */
 .report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;margin:.8rem 0}.report-grid>div{background:#13232c;padding:.7rem;border-radius:.65rem;display:grid;gap:.35rem;min-width:0}.report-grid strong{font-size:1.6rem;line-height:1.1}.report-grid small{font-size:.75rem;color:var(--muted);line-height:1.35}.muscle-row{padding:.5rem 0}.muscle-track{height:7px;background:#283b43;border-radius:9px;margin-top:.4rem;overflow:hidden}.muscle-track span{display:block;height:100%;background:var(--accent);border-radius:9px}.goal-row{margin:.65rem 0;padding-bottom:.65rem;border-bottom:1px solid var(--line)}.goal-row progress{display:block;width:100%;height:8px;margin:.45rem 0}.goal-row .line span{color:var(--muted);font-size:.83rem}.goal-row b{font-size:.88rem}.athlete-report h2{margin:0}
+
+/* 4.6 primary and secondary load */
+.muscle-track{display:flex;overflow:hidden}.muscle-track i{height:100%;display:block;background:#729697}.target strong{overflow-wrap:normal}.muscle-row b{font-size:.77rem}

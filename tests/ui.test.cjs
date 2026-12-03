@@ -69,7 +69,7 @@ test('UI renders all tabs, filters the library, edits weight and saves a workout
   assert.equal(x.saved().v4.profile.gear.gripper,true);
   assert.equal(x.saved().v4.profile.gripReady,false);
   x.click('tab','library');
-  assert.match(x.app.innerHTML,/Найдено упражнений · 123/);
+  assert.match(x.app.innerHTML,/Найдено упражнений · 129/);
   x.fields['#library-items']={};
   x.input({filter:'q'},'кистевого эспандера');
   assert.match(x.fields['#library-items'].innerHTML,/Найдено упражнений · 1</);
@@ -181,3 +181,5 @@ test('4.1 timer expiry, restart, next technique and explicit work across rest', 
 test('4.3 compact home and optional effort shortcuts',()=>{const x=ui({[key]:JSON.stringify(v1)});assert.match(x.app.innerHTML,/cycle-disclosure/);assert.doesNotMatch(x.app.innerHTML,/План занятия/);x.click('choose-day',0);x.click('begin');for(let n=0;n<3;n++)x.click('skip');x.click('work');assert.match(x.app.innerHTML,/Было легко/);x.click('target','easy');assert.equal(x.saved().v4.active.logs.at(-1).effort,'Легко');});
 
 test('4.5 progress shows weekly report and editable goals',()=>{const x=ui({[key]:JSON.stringify(v1)});x.click('tab','progress');assert.match(x.app.innerHTML,/Эта неделя/);assert.match(x.app.innerHTML,/Мои цели/);x.submit('goals',new Map(Object.entries({push:40,plank:90,boxing:150,hollow:25,angle:15})));assert.equal(x.saved().v4.goals.push,40);});
+
+test('4.6 profile priorities and cycle preview',()=>{const x=ui({[key]:JSON.stringify(v1)});x.click('tab','profile');assert.match(x.app.innerHTML,/Приоритеты Hybrid/);assert.match(x.app.innerHTML,/Весь цикл/);assert.match(x.app.innerHTML,/name="checkups"/);assert.match(x.app.innerHTML,/name="pullupReady"/);assert.doesNotMatch(x.app.innerHTML,/name="rest"/);});
