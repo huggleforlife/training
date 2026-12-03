@@ -39,6 +39,9 @@ window.TrainingPoses = (() => {
     [[.34,.40,.115],[.56,.065,.115]],[[.34,.40,-.115],[.56,.065,-.115]]];
   const bug = {...back,3:[[-.44,.36,.18],[-.44,.60,.18]],4:[[-.44,.36,-.18],[-.44,.60,-.18]],
     5:[[.03,.54,.11],[.40,.54,.11]],6:[[.03,.54,-.11],[.40,.54,-.11]]};
+  const tuckExtension = {...back,5:bug[5],6:bug[6]};
+  const frontLeg = [[.38,.29,.11],[.73,.40,.11]];
+  const rearLeg = frontLeg.map(([x,y,z])=>[x,y,-z]);
   const prone = [[.62,.13],[.45,.125],[-.02,.117],[[.29,.085,.32],[.49,.055,.39]],[[.29,.085,-.32],[.49,.055,-.39]],
     [[-.41,.075,.11],[-.73,.065,.11]],[[-.41,.075,-.11],[-.73,.065,-.11]]];
   const stance = [[.045,1.45],[0,1.28],[-.04,.84],
@@ -60,6 +63,7 @@ window.TrainingPoses = (() => {
     3:[[.5,.11,.12],[.72,.07,.12]],4:[[.31,.46,-.09],[.15,.35,-.03]],
     5:[[-.28,.10,.02],[-.61,.065,.02]],6:[[-.29,.20,.01],[-.62,.17,.01]]};
   const frames = {
+    'tuck-extension':[tuckExtension,{...tuckExtension,5:frontLeg},tuckExtension,{...tuckExtension,6:rearLeg}],
     march:[standing,step], walk:[step,standing],
     shoulder:[standing,{...standing,1:[0,1.33],3:[[.01,1.07,.19],[.02,.82,.2]],4:[[.01,1.07,-.19],[.02,.82,-.2]]}],
     wrist:[{...standing,3:[[.08,1.02,.16],[.31,1.05,.15]],4:[[.08,1.02,-.16],[.31,1.05,-.15]]},
@@ -114,7 +118,7 @@ window.TrainingPoses = (() => {
     'band-row':'band', 'wall-push':'wall', incline:'bench', 'leg-stretch':'wall',
   };
   const floorNames = new Set(['bridge','crunch','bug','tuck','side','plank','push','pause-push','knee-push','bear',
-    'bird','cat','scapular','prone-w','floor-press','reverse-plank']);
+    'bird','cat','scapular','prone-w','floor-press','reverse-plank','tuck-extension']);
   const sub = (a,b) => a.map((x,i) => x-b[i]);
   const plus = (a,b) => a.map((x,i) => x+b[i]);
   const scale = (a,s) => a.map(x => x*s);
@@ -265,7 +269,7 @@ window.TrainingPoses = (() => {
         limb(hip,knee,.090,dark);
         sphere(knee,.067,joint);
         limb(knee,ankle,.061,metal);
-        const foot = plus(ankle,[floorNames.has(id) && !['bridge','bug','crunch','tuck','floor-press'].includes(id) ? -.031 : .059,-.026,0]);
+        const foot = plus(ankle,[floorNames.has(id) && !['bridge','bug','crunch','tuck','floor-press','tuck-extension'].includes(id) ? -.031 : .059,-.026,0]);
         ellipsoid(foot,[.116,0,0],[0,.037,0],[0,0,.051],black);
         if (equipment[id] === 'pair' || equipment[id] === 'single' && i===0) {
           const [x,y,z] = hand;

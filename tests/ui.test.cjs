@@ -48,6 +48,38 @@ const v1 = {
   settings:{sound:false,rest:75,goal:68},extra:'preserve',
 };
 
+test('5.0 check-in preview, rest and optional wellness persist locally without mutating profile or active session',()=>{
+  const x=ui({[key]:JSON.stringify(v1)});
+  x.click('begin');
+  const original=x.saved();
+  x.click('tab','home');
+  const form=new Map([['time-choice','10'],['location','hotel'],['food','little'],['noSteps','on']]);
+  form.getAll=k=>k==='soreness'?['legs']:[];
+  x.submit('context',form);
+  let saved=x.saved();
+  assert.equal(saved.v4.context.value.minutes,10);
+  assert.equal(saved.v4.context.value.location,'hotel');
+  assert.deepEqual(saved.v4.profile,original.v4.profile);
+  assert.deepEqual(saved.v4.active,original.v4.active);
+  x.click('choose-day','0');
+  assert.match(x.app.innerHTML,/Сегодня: только собственный вес/);
+  assert.match(x.app.innerHTML,/Мало еды/);
+  form.set('dizzy','on');
+  x.submit('context',form);
+  x.click('rebuild-active');
+  assert.deepEqual(x.saved().v4.active,original.v4.active);
+  x.click('clear-context');
+  assert.equal(x.saved().v4.context,undefined);
+  x.click('tab','progress');
+  x.submit('wellness',new Map([['food','variable'],['kind','waist'],['date','2026-11-23'],['cm','74']]));
+  saved=x.saved();
+  assert.equal(saved.v4.wellness.measurements[0].cm,74);
+  const reload=ui({[key]:JSON.stringify(saved)});
+  reload.click('tab','progress');
+  assert.match(reload.app.innerHTML,/Талия · 74 см/);
+  assert.deepEqual(reload.saved().weight,original.weight);
+});
+
 test('UI renders all tabs, filters the library, edits weight and saves a workout between loads', async () => {
   const x=ui({[key]:JSON.stringify(v1)});
   assert.match(x.app.innerHTML,/Hybrid/);
@@ -69,7 +101,7 @@ test('UI renders all tabs, filters the library, edits weight and saves a workout
   assert.equal(x.saved().v4.profile.gear.gripper,true);
   assert.equal(x.saved().v4.profile.gripReady,false);
   x.click('tab','library');
-  assert.match(x.app.innerHTML,/Найдено упражнений · 129/);
+  assert.match(x.app.innerHTML,/Найдено упражнений · 135/);
   x.fields['#library-items']={};
   x.input({filter:'q'},'кистевого эспандера');
   assert.match(x.fields['#library-items'].innerHTML,/Найдено упражнений · 1</);

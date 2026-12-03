@@ -239,6 +239,7 @@ test('catalog IDs, gear, references and all app assets resolve locally', () => {
     assert.equal(C.items[x.id],x);
     assert.ok(x.steps.length>0 && x.setup && x.error && x.breathing,x.id);
     assert.ok(x.gear.every(g=>C.equip[g]),x.id);
+    for (const id of [x.easier,x.harder].filter(Boolean)) assert.ok(C.items[id],x.id+' → '+id);
     assert.ok(!x.source || new URL(C.links[x.source][1]).protocol==='https:');
   }
   const root=resolve(__dirname,'..');
@@ -361,3 +362,228 @@ test('4.5.1 comparable tempo and actual log date',()=>{const s=T.migrate(null,st
 test('4.6 priority allocation, disabled goals, automatic rest and calibration',()=>{const s=T.migrate(null,start),p=s.v4.profile;Object.assign(p,{intensity:'hard',level:2,gear:{...p.gear,dumbbell:true,band:true,mat:true},bandType:'loop'});const plans=()=>T.daysFor(T.profile(s)).map((_,d)=>T.build(s,start,d));const abs=()=>plans().flatMap(x=>x.steps).filter(x=>x.block==='work'&&C.items[x.id].family==='core').length;p.priorities={mass:1,abs:1,boxing:1,gym:1,neck:0};assert.equal(abs(),10);p.priorities.abs=2;assert.equal(abs(),14);p.priorities.boxing=0;assert.ok(!plans().some(p=>p.steps.some(x=>C.items[x.id].family==='box')));const before=T.build(s,start).steps;s.settings.rest=180;assert.deepEqual(T.build(s,start).steps,before);s.v4.records=[{date:T.dateKey(new Date(start)),program:'hybrid',finished:true,logs:[]}];const a=T.start(s,start),i=a.steps.findIndex(x=>x.calibration);assert.ok(i>=0);a.cursor=i;T.work(a,start);assert.ok(T.mark(a,{value:20,technique:true,kg:a.steps[i].kg},start));assert.equal(a.steps[i+1].target,18);assert.ok(a.logs.at(-1).calibration);});
 
 test('4.7 legacy bodyweight evidence is read without rewriting history',()=>{const s=T.migrate(null,start),date=T.dateKey(new Date(start-86400000));s.v2={active:null,records:[{date,finished:true,steps:[{name:'Отжимания',group:'Основная часть'}],logs:[{cursor:0,name:'Отжимания',rep:'15',kg:'',skipped:false}]}]};const before=JSON.stringify(s.v2);assert.equal(T.legacyBaseline(T.records(s),C.items.push,null,start).n,15);assert.equal(T.legacyBaseline(T.records(s),C.items['floor-press'],5,start),null);assert.equal(JSON.stringify(s.v2),before);});
+
+const DAY=86400000;
+const iso=at=>new Date(at).toISOString();
+function syntheticWorkout(s,at,day,effort='В самый раз') {
+  const a=T.start(s,at,day);
+  assert.ok(a?.steps.length);
+  while(a.phase!=='summary'){
+    const x=a.steps[a.cursor];
+    if(x.calibration){assert.ok(T.mark(a,{skipped:true},at));continue;}
+    assert.ok(T.work(a,at));
+    assert.ok(T.mark(a,{value:x.target,kg:x.kg,technique:true,effort},at));
+    if(a.phase==='rest')assert.ok(T.next(a,a.deadline));
+  }
+  assert.ok(T.finish(s,true,at));
+  return a;
+}
+
+test('5.0 date-scoped travel and time protect profile, warmup, planned rest and active steps',()=>{
+  const now=start+DAY/2,s=T.migrate(null,now);
+  Object.assign(s.v4.profile,{gear:{body:true,dumbbell:true,mat:true,bar:true,parallettes:true},weights:[5,5],pullupReady:true,level:2});
+  const profile=JSON.stringify(s.v4.profile),home=T.build(s,now);
+  assert.ok(home.steps.some(x=>x.kg===5));
+  assert.ok(T.saveContext(s,{location:'hotel',minutes:10,noSteps:true,quiet:true},now));
+  const travel=T.build(s,now);
+  assert.ok(travel.steps.some(x=>x.block==='warm'));
+  assert.ok(travel.steps.some(x=>x.block==='work'));
+  assert.ok(travel.steps.every(x=>x.kg==null&&C.items[x.id].gear.every(g=>g==='body')));
+  assert.ok(T.estimate(travel.steps)<=600&&T.estimate(home.steps)>600);
+  travel.steps.slice(0,-1).forEach((x,i)=>assert.equal(T.restAfter(travel.steps,i),x.rest));
+  const a=T.start(s,now),frozen=JSON.parse(JSON.stringify(a));
+  assert.deepEqual(T.active(T.migrate(JSON.parse(JSON.stringify(s)),now+DAY)),frozen);
+  assert.equal(T.dailyContext(s,now+DAY),null);
+  assert.deepEqual(T.build(s,now+DAY).steps,home.steps);
+  assert.equal(JSON.stringify(s.v4.profile),profile);
+  assert.ok(T.saveContext(s,{location:'temporary',equipment:['dumbbell'],weights:[7]},now+DAY));
+  const local=T.build(s,now+DAY);
+  assert.ok(local.steps.some(x=>x.kg===7));
+  assert.ok(local.steps.every(x=>x.quantity!==2));
+  assert.deepEqual(T.start(s,now+DAY),frozen);
+});
+
+test('5.0 poor food and symptoms dial back or rest, with an explicit unchanged cycle',()=>{
+  const s=T.migrate(null,start);
+  s.v4.profile.intensity='hard';
+  const baseline=T.build(s,start);
+  T.saveContext(s,{food:'little',lowWater:true,soreness:['chest']},start);
+  const reduced=T.build(s,start);
+  assert.equal(reduced.intensity,'easy');
+  assert.ok(reduced.steps.filter(x=>x.block==='work').length<baseline.steps.filter(x=>x.block==='work').length);
+  assert.ok(reduced.steps.filter(x=>x.block==='work'&&x.reserve).every(x=>x.reserve==='4+'));
+  assert.ok(!reduced.steps.some(x=>x.calibration));
+  for(const flags of [{food:'none'},{dizzy:true},{ill:true},{pain:true}]){
+    T.saveContext(s,flags,start);
+    const rest=T.build(s,start);
+    assert.equal(rest.kind,'recovery');assert.equal(rest.counts,false);
+    assert.equal(T.start(s,start),null);
+    assert.equal(T.position(s,'hybrid').day,0);
+  }
+  T.saveContext(s,null,start);
+  assert.deepEqual(T.build(s,start).steps,baseline.steps);
+});
+
+test('5.0 rejects future/mismatched evidence and preserves earlier failures on repeated days',()=>{
+  const now=start+DAY/2,s=T.migrate(null,now),x=C.items['knee-push'];
+  const log=(at,extra={})=>({id:x.id,block:'work',at:iso(at),rep:10,target:10,kg:null,technique:true,...extra});
+  const record=(at,logs,extra={})=>({program:'hybrid',release:'5.0',intensity:'medium',date:T.dateKey(new Date(at)),finishedAt:iso(at),finished:true,logs,...extra});
+  s.v4.records=[
+    record(now-DAY,[log(now-DAY)]),
+    record(now-3000,[log(now-3000,{reason:'Тяжело',rep:4})],{finished:false}),
+    record(now-2000,[log(now-2000,{effort:'Легко'})]),
+    record(now-1000,[log(now+5000,{rep:25,target:25})]),
+    record(now+DAY,[log(now+DAY,{rep:25,target:25})]),
+    record(now-1000,[log(now-1000,{tempo:'другой темп',rep:25,target:25})]),
+  ];
+  const h=T.exerciseHistory(T.records(s),x,null,'medium',now,T.profile(s));
+  assert.equal(h.length,2);
+  assert.equal(h[0].failed,true);
+  assert.equal(h[1].easy,false);
+  assert.equal(T.adaptiveDose(x,T.profile(s),T.records(s),null,8,now).target,4);
+  assert.equal(T.position(s,'hybrid',now).day,4);
+  assert.equal(T.position(s,'hybrid').day,5);
+  const empty=record(now,[log(now,{rep:null,target:null,reason:'Боль',skipped:true})],{finished:false});
+  assert.equal(T.exerciseHistory([empty],x,null,'medium',now)[0].failed,true);
+});
+
+test('5.0 in-session failure adds rest and pain bypasses the held variant without rewriting logged steps',()=>{
+  const s=T.migrate(null,start),a=T.start(s,start);
+  const i=a.steps.findIndex(x=>x.block==='work');
+  a.cursor=i;const first=JSON.parse(JSON.stringify(a.steps[i]));
+  assert.ok(T.work(a,start));assert.ok(T.mark(a,{value:Math.max(1,first.target-2),effort:'Тяжело',technique:true},start));
+  assert.equal(a.restSeconds,first.rest+30);
+  assert.ok(a.steps[i+1].target<first.target);
+  assert.deepEqual(a.steps[i],first);
+  assert.ok(T.next(a,a.deadline));assert.ok(T.work(a,start+600000));
+  assert.ok(T.mark(a,{skipped:true,reason:'Боль'},start+600000));
+  if(a.phase==='rest')assert.ok(T.next(a,a.deadline));
+  assert.notEqual(a.steps[a.cursor]?.id,first.id);
+  assert.ok(T.finish(s,false,start+700000));
+  assert.ok(T.blockedPain(s,start+800000).includes(first.id));
+  assert.ok(!T.build(s,start+800000).steps.some(x=>x.id===first.id));
+  assert.ok(T.clearedPain(s,first.id,start+800000));
+  assert.ok(!T.blockedPain(s,start+800001).includes(first.id));
+});
+
+test('5.0 12 weeks of comparable work across levels, a plateau, mode switches and 2/7/21-day pauses',()=>{
+  for(const level of [1,2]){
+    const s=T.migrate(null,start),now=start+DAY/2,p=s.v4.profile;
+    Object.assign(p,{program:'strength',level,checkups:false,gear:{body:true,dumbbell:level===2},weights:[5,5]});
+    const initial=T.build(s,now,0).steps.find(x=>x.slot==='push');
+    let best=initial.target;
+    for(let w=0;w<12;w++){
+      const a=syntheticWorkout(s,now+w*7*DAY,0,w>=8?'Тяжело':'В самый раз');
+      const first=a.steps.find(x=>x.slot==='push');
+      assert.ok(first.target<=25&&first.target>0);
+      if(w<8&&first.id===initial.id)best=Math.max(best,first.target);
+      assert.equal(a.steps.filter(x=>x.slot==='push').length,3);
+    }
+    assert.ok(best>initial.target);
+    const last=now+77*DAY;
+    const push=(at)=>T.build(s,at,0).steps.find(x=>x.slot==='push');
+    const within=push(last+2*DAY);
+    assert.equal(push(last+7*DAY).target,within.target);
+    assert.ok(push(last+21*DAY).target<=within.target);
+    p.intensity='easy';const easier=push(last+7*DAY);
+    assert.ok(easier.sets<within.sets);
+    if(easier.id===within.id&&easier.kg===within.kg)assert.ok(easier.target<=within.target);
+    p.program='hybrid';p.gear={body:true};const alternate=push(last+7*DAY);
+    assert.equal(alternate.kg,null);
+    assert.equal(s.weight.length,0);
+    assert.doesNotThrow(()=>T.migrate(JSON.parse(JSON.stringify(s))));
+  }
+});
+
+test('5.0 completes 12 full Hybrid cycles for home novice and experienced equipment profiles',()=>{
+  const now=start+DAY/2;
+  for(const level of [1,2]){
+    const s=T.migrate(null,now);
+    Object.assign(s.v4.profile,{level,checkups:false,gear:{body:true,dumbbell:level===2,mat:true},weights:[5,5]});
+    for(let i=0;i<84;i++){
+      const a=syntheticWorkout(s,now+i*DAY,i%7);
+      assert.equal(a.cycle,Math.floor(i/7)+1);
+      assert.equal(a.counts,true);
+      assert.ok(a.steps.every(x=>Number.isInteger(x.target)&&x.target>0));
+    }
+    assert.deepEqual(T.position(s,'hybrid'),{day:0,cycle:13});
+    assert.equal(s.v4.records.length,84);
+    assert.deepEqual(T.migrate(JSON.parse(JSON.stringify(s))),JSON.parse(JSON.stringify(s)));
+  }
+});
+
+test('5.0 matched band type, kilograms, side and tempo govern evidence; a new load needs two dates',()=>{
+  const now=start+DAY/2,s=T.migrate(null,now),db=C.items['floor-press'],band=C.items['band-row'];
+  Object.assign(s.v4.profile,{program:'strength',checkups:false,gear:{body:true,dumbbell:true,band:true},bandType:'loop',bandKg:10,weights:[5,5,6,6]});
+  const put=(x,day,kg,extra={})=>{
+    const at=now-day*DAY;
+    s.v4.records.push({release:'5.0',date:T.dateKey(new Date(at)),finishedAt:iso(at),finished:true,intensity:'medium',program:'boxing',logs:[
+      {id:x.id,kg,rep:13,target:13,block:'work',technique:true,effort:'Легко',at:iso(at),...extra},
+    ]});
+  };
+  put(db,7,5);put(db,7,5);
+  const press=()=>T.build(s,now).steps.find(x=>x.slot==='push');
+  assert.equal(press().kg,5);
+  put(db,14,5);
+  assert.equal(press().kg,6);
+  put(band,10,10,{bandType:'tube'});
+  put(band,11,10,{bandType:'loop',side:'левая'});
+  put(band,12,10,{bandType:'loop'});
+  const matching=T.exerciseHistory(T.records(s),band,10,'medium',now,T.profile(s));
+  assert.equal(matching.length,1);
+  assert.equal(matching[0].stamp,now-12*DAY);
+});
+
+test('5.0 compressed cycle reduces directly trained groups and separates weekly secondary work',()=>{
+  const s=T.migrate(null,start),now=start+DAY/2;
+  s.v4.profile.checkups=false;
+  const a=syntheticWorkout(s,now,0,'Тяжело');
+  const next=T.build(s,now+DAY,0);
+  assert.equal(next.counts,false);
+  const reduced=next.steps.filter(x=>x.slot==='push');
+  assert.equal(reduced.length,1);
+  assert.equal(reduced[0].reserve,'4+');
+  assert.ok(reduced[0].target<a.steps.find(x=>x.slot==='push').target);
+  const report=T.weekReport(s,now+DAY);
+  assert.equal(Object.values(report.muscles).reduce((a,b)=>a+b,0),report.workSets);
+  assert.ok(report.secondary.triceps>0);
+});
+
+test('5.0 full Hybrid priorities and constrained geometry keep disabled sports disabled',()=>{
+  const s=T.migrate(null,start);
+  s.v4.profile.checkups=false;
+  const keys=['mass','abs','boxing','gym','neck'];
+  for(const gear of [{body:true},{body:true,dumbbell:true,mat:true,band:true}]){
+    Object.assign(s.v4.profile,{gear,bandType:'loop'});
+    for(let n=1;n<243;n++){
+      s.v4.profile.priorities=Object.fromEntries(keys.map((k,i)=>[k,Math.floor(n/3**i)%3]));
+      const p=T.profile(s),plans=T.daysFor(p).map((_,d)=>T.build(s,start,d));
+      const abs=plans.filter(x=>x.steps.some(y=>y.block==='work'&&C.items[y.id].family==='core'));
+      assert.equal(abs.length,p.priorities.abs?3:0);
+      assert.equal(plans.filter(x=>x.steps.some(y=>C.items[y.id].family==='box')).length,[0,2,3][p.priorities.boxing]);
+      assert.equal(plans.some(x=>x.steps.some(y=>C.items[y.id].family==='neck')),!!p.priorities.neck);
+    }
+  }
+  s.v4.profile.program='boxing';
+  T.saveContext(s,{location:'hotel',noFloor:true,noSteps:true,noReach:true},start);
+  const plan=T.build(s,start);
+  assert.ok(plan.steps.some(x=>x.id==='compact-guard'));
+  assert.ok(plan.steps.every(x=>!['step','floor','reach'].includes(C.items[x.id].room)));
+  assert.ok(T.saveGoals(s,{push:15,plank:40,boxing:30,hollow:10,angle:5}));
+  assert.ok(T.build(s,start).steps.filter(x=>x.block==='skill').every(x=>x.target<=30));
+});
+
+test('5.0 measurements and trends stay optional and unknown imported load remains unknown',()=>{
+  const s=T.migrate(null,start);
+  assert.equal(T.massTrend(s,start),null);
+  assert.ok(T.saveWellness(s,'variable',{kind:'waist',date:'2026-11-23',cm:74}));
+  assert.deepEqual(T.wellness(T.migrate(s)).measurements,[{kind:'waist',date:'2026-11-23',cm:74}]);
+  assert.ok(!T.saveWellness(s,'variable',{kind:'arm',date:'2026-11-23',cm:0}));
+  s.weight=['02','03','09','10','16','17'].map((d,i)=>({date:'2026-11-'+d,kg:60+i/2}));
+  assert.equal(T.massTrend(s,start).change,2);
+  const at=start-DAY;
+  s.v4.records.push({date:T.dateKey(new Date(at)),finished:true,logs:[{id:'floor-press',block:'work',rep:15,kg:'',technique:true,at:iso(at)}]});
+  assert.equal(T.exerciseTrend(s,'floor-press',start).kg,null);
+  assert.equal(T.exerciseTrend(s,'floor-press',start).quantity,null);
+  assert.equal(T.exerciseHistory(T.records(s),C.items['floor-press'],5,'medium',start).length,0);
+});

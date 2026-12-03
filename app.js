@@ -89,8 +89,11 @@
   function pill(label) { return `<span class="pill">${e(label)}</span>`; }
   function heading(kicker,title) { return `<header class="page-title"><span class="eyebrow">${kicker}</span><h1>${title}</h1></header>`; }
   function dashboardActive(a) {
+    const now=T.build(state);
+    const restNotice=!now.steps.length&&now.context&&['dizzy','ill','pain'].some(k=>now.context[k])||now.context?.food==='none';
     return `<section class="hero active-hero"><p class="eyebrow">ЗАНЯТИЕ СОХРАНЕНО</p><h1>${e(title(a))}</h1>
       <p>Шаг ${Math.min(a.cursor+1,a.steps.length)} из ${a.steps.length} · ${dateLabel(a.date)}</p>
+      ${restNotice?'<p class="callout">Сегодня лучше отдохнуть. Сохранённое занятие можно открыть позже.</p>':''}
       ${action('resume','Продолжить тренировку <span>↗</span>','primary full')}
       ${!a.release ? action('restart-old','Сохранить и начать по новому плану','secondary full') : ''}${a.release&&!a.logs.length&&a.phase==='prep'?action('rebuild-active','Пересобрать по текущему профилю','secondary full'):''}</section>`;
   }
@@ -105,20 +108,47 @@
     const week=Array.from({length:7},(_,i)=>{const x=new Date(monday);x.setDate(x.getDate()+i);const k=T.dateKey(x);return '<div class="calendar-day'+(dates.has(k)?' done':'')+(k===key?' today':'')+'"><small>'+['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][i]+'</small><b>'+x.getDate()+'</b><span>'+(dates.has(k)?'✓':'·')+'</span></div>';}).join('');
     return '<section class="card calendar"><div class="line between"><h2>Твоя неделя</h2><small class="muted">Завершённые занятия</small></div><div class="calendar-grid">'+week+'</div><div class="calendar-stats"><div><small>Серия дней</small><strong>'+streak+'</strong></div><div><small>Дней с тренировками</small><strong>'+dates.size+'</strong></div><div><small>Всего занятий</small><strong>'+(completed.length+Object.values(state.sessions).filter(r=>r.finished).length)+'</strong></div></div></section>';
   }
+  function checkIn(plan) {
+    const c=plan.context||{soreness:[],equipment:[],weights:[]};
+    const checks={lowSleep:'Мало сна',lowEnergy:'Мало сил',lowWater:'Мало воды',ill:'Недомогание',dizzy:'Головокружение или выраженная слабость',pain:'Боль',quiet:'Нужна тишина',noFloor:'Нет места на полу',noSteps:'Нет места для шагов',noReach:'Мало места для рук'};
+    const options=(entries,value)=>entries.map(([key,label])=>`<option value="${key}" ${key===value?'selected':''}>${label}</option>`).join('');
+    const check=(name,label,checked,value='on')=>`<label class="check"><input type="checkbox" name="${name}" value="${value}" ${checked?'checked':''}> ${label}</label>`;
+    return `<details class="card check-in"><summary><b>Условия на сегодня</b><small>${plan.context?'Изменить отметки':'По желанию · обычный ориентир 30 мин'}</small></summary>
+      <form data-form="context">
+        <div class="context-grid">
+          <label>Время сегодня<select name="time-choice">${options([['','Без лимита'],...[10,15,20,30,45,60].map(n=>[String(n),n+' мин']),['custom','Своё время']], !c.minutes?'':[10,15,20,30,45,60].includes(c.minutes)?String(c.minutes):'custom')}</select></label>
+          <label>Своё время, 10–130 мин<input name="minutes" type="number" min="10" max="130" inputmode="numeric" value="${c.minutes??''}"></label>
+          <label>Где тренируешься<select name="location">${options([['home','Дома'],['hotel','В поездке · свой вес'],['temporary','В поездке · свой инвентарь']],c.location||'home')}</select></label>
+          <label>Доступ к еде сегодня<select name="food">${options([['unknown','Не указано'],['adequate','Достаточно'],['little','Мало'],['none','Нет']],c.food||'unknown')}</select></label>
+        </div>
+        <fieldset><legend>Самочувствие и пространство</legend><div class="context-grid">${Object.entries(checks).map(([k,label])=>check(k,label,c[k])).join('')}</div></fieldset>
+        <details><summary>Крепатура по группам</summary><div class="context-grid">${Object.entries(T.sorenessGroups).map(([k,label])=>check('soreness',label,c.soreness.includes(k),k)).join('')}</div></details>
+        <details ${c.location==='temporary'?'open':''}><summary>Инвентарь в поездке</summary><p class="muted">Учитывается при выборе «В поездке · свой инвентарь».</p>
+        <div class="context-grid">${['dumbbell','band','mat'].map(k=>check('equipment',C.equip[k],c.equipment.includes(k),k)).join('')}
+        <label>Вес каждой гантели, кг<input name="weights" value="${e(c.weights.join('; '))}" placeholder="5; 5"></label>
+        <label>Тип резины<select name="bandType">${options([['','Не указан'],...Object.entries(bandTypes)],c.bandType||'')}</select></label>
+        <label>Номинал резины, кг<input name="bandKg" type="number" min="1" max="100" step="any" value="${c.bandKg??''}"></label></div></details>
+        <button type="submit" class="primary full">Применить на сегодня</button>
+        ${plan.context?action('clear-context','Сбросить условия на сегодня','text'):''}
+      </form></details>`;
+  }
+  function appliedContext(plan) {
+    return plan.applied?.length ? '<section class="card"><h2>Что изменилось сегодня</h2>'+plan.applied.map(x=>'<p class="callout">'+e(x)+'</p>').join('')+'</section>' : '';
+  }
   function home() {
     const p=T.profile(state),a=T.active(state),today=T.build(state),program={...T.programs[p.program],days:T.daysFor(p)},completed=T.records(state).filter(r=>r.finished),last=state.weight.at(-1);
     const pending=Object.entries(state.sessions).filter(([,v])=>!v.finished&&(v.started||Object.keys(v.sets).length||Object.keys(v.values).length)).sort(([x],[y])=>y.localeCompare(x));
     const recent=completed.some(r=>{const elapsed=Date.now()-Date.parse(r.finishedAt||r.started);return elapsed>=0&&elapsed<24*3600000;});
     return heading('ТВОЯ ПОДГОТОВКА','Тренировки')+
       (a?dashboardActive(a):'<section class="hero"><div class="hero-content"><p class="eyebrow">'+e(program.name)+' · СЛЕДУЮЩЕЕ ЗАНЯТИЕ</p><h1>'+e(today.title)+'</h1><div class="hero-meta">'+pill('Цикл '+today.cycle+' · день '+(today.day+1)+'/'+program.days.length)+pill(T.levels[today.intensity].name)+pill('≈ '+T.minute(T.estimate(today.steps))+' мин')+'</div>'+action('choose-day','Открыть тренировку <span>↗</span>','primary full',today.day)+'</div></section>')+
-      calendarStats(completed)+(recent&&!a?'<p class="muted">Учитывай восстановление после недавнего занятия.</p>':'')+
+      appliedContext(a||today)+checkIn(today)+calendarStats(completed)+(recent&&!a?'<p class="muted">Учитывай восстановление после недавнего занятия.</p>':'')+
       '<details class="card cycle-disclosure"><summary><b>Все тренировки · цикл '+today.cycle+'</b><small>Выбрать или повторить день</small></summary><div class="cycle-list">'+program.days.map(([name],i)=>{const current=i===today.day,past=i<today.day;return '<button type="button" class="cycle-row'+(current?' current':'')+'" data-act="choose-day" data-value="'+i+'"><span class="cycle-no">'+(past?'✓':i+1)+'</span><span class="cycle-name"><b>'+e(name)+'</b><small>'+(current?'Следующее':past?'Повторить':'Выбрать')+'</small></span><span aria-hidden="true">›</span></button>';}).join('')+'</div><p class="muted">Повтор или выбор другого дня не сдвигает основной цикл.</p></details>'+
       '<section class="card quick-links"><div><b>Настроить программу</b><small>Интенсивность и инвентарь</small></div>'+action('tab','Настройки','secondary','profile')+'</section>'+
       (pending.length?'<section class="card"><h2>Незавершённые старые занятия</h2>'+pending.map(([d])=>'<div class="line between"><span>'+dateLabel(d)+' · '+e(T.legacyPlan(state,d).title)+'</span>'+action('legacy',a?'Открыть':'Продолжить','text',d)+'</div>').join('')+'</section>':'');
   }
   function sessionPreview() {
     const plan=T.build(state,Date.now(),selectedDay),a=T.active(state);
-    return action('tab','‹ Все тренировки','text','home')+'<section class="hero"><p class="eyebrow">'+e(T.programs[plan.program].name)+' · ДЕНЬ '+(plan.day+1)+'</p><h1>'+e(plan.title)+'</h1>'+planSummary(plan)+(plan.extra?'<p class="muted">Отдельное занятие. Основной цикл останется на текущем дне.</p>':'')+(a?action('resume','Продолжить активное занятие','primary full'):plan.steps.length?action('begin','Начать тренировку','primary full'):'<p class="callout">Нет доступного плана. Уточни условия и инвентарь.</p>')+'</section>'+planDetails(plan)+(a?'':plan.steps.length?action('begin','Начать тренировку','primary full'):'');
+    return action('tab','‹ Все тренировки','text','home')+'<section class="hero"><p class="eyebrow">'+e(T.programs[plan.program].name)+' · ДЕНЬ '+(plan.day+1)+'</p><h1>'+e(plan.title)+'</h1>'+planSummary(plan)+(plan.extra?'<p class="muted">Отдельное занятие. Основной цикл останется на текущем дне.</p>':'')+(a?action('resume','Продолжить активное занятие','primary full'):plan.steps.length?action('begin','Начать тренировку','primary full'):'<p class="callout">'+e(plan.warnings[0]||'Уточни условия и инвентарь.')+'</p>')+'</section>'+appliedContext(plan)+checkIn(plan)+planDetails(plan)+(a?'':plan.steps.length?action('begin','Начать тренировку','primary full'):'');
   }
   function doseLabel(x) {
     const item = C.items[x.id];
@@ -178,10 +208,11 @@
   function visual(x,mirror=false) {
     if (!x?.pose || !P.count(x.pose)) return '';
     const count = P.count(x.pose);
+    const frameNames=x.id==='tuck-extension'?['Старт','Первая нога','Снова старт','Вторая нога']:['Старт','Движение','Финиш'];
     return `<figure class="visual"><canvas width="640" height="390" data-pose="${e(x.pose)}" data-frame="0" data-view="0"
       data-mirror="${mirror ? '1' : '0'}" role="img" aria-label="${e(x.name)} · исходное положение">Положение тела описано в инструкции ниже.</canvas>
       <figcaption><div class="frame-row" aria-label="Кадры упражнения">${Array.from({length:count},(_,i) =>
-        action('frame',i===0?'Старт':i===1?'Движение':'Финиш',i===0?'selected':'',i,`aria-pressed="${i===0}"`)).join('')}</div>
+        action('frame',frameNames[i],i===0?'selected':'',i,`aria-pressed="${i===0}"`)).join('')}</div>
       <div class="line">${action('view','Ракурс','text')}${x.sides || x.family === 'box' ? action('mirror','Другая сторона','text') : ''}</div></figcaption></figure>`;
   }
   function paintPose(canvas) {
@@ -189,10 +220,8 @@
   }
   function technique(x,mirror,planned=false,open=false) {
     if (!x) return '';
-    const source = C.links[x.source];
-    const variants = Object.values(C.items).filter(y => y.family === x.family && y.id !== x.id);
-    const easier = variants.find(y => y.level <= x.level && y.gear.length <= x.gear.length);
-    const harder = variants.find(y => y.level > x.level || y.gear.length > x.gear.length);
+    const easier = C.items[x.easier];
+    const harder = C.items[x.harder];
     return `${visual(x,mirror)}
       <details class="instructions" ${open ? 'open' : ''}><summary>Как выполнять</summary><div class="teaching">
       <p><b>${e(x.primary)}</b> · ${e(x.secondary)}</p><p>${e(x.setup)}</p>
@@ -201,7 +230,7 @@
       <p><b>Как изменить нагрузку</b> · ${e(planned ? 'Используй подсказку к назначению и доступные замены.' : easier ? 'Попробуй «'+easier.name+'».' : 'Начни с меньшей амплитуды и снизь темп.')}
       ${e(planned ? '' : harder ? ' Когда движение даётся уверенно, оцени «'+harder.name+'».' : ' Увеличивай нагрузку только при устойчивой технике.')}</p>
       <p class="muted">При боли, головокружении или недомогании прерви подход.</p>
-      ${!x.pose?'<small>Наглядная демонстрация пока не готова. Следуй инструкции или замени упражнение.</small>':''}
+      ${!x.pose?'<small>Текстовая инструкция · без проверенной демонстрации.</small>':''}
       </div></details>`;
   }
   function timer(a) {
@@ -214,7 +243,7 @@
   function workout() {
     const a = T.active(state);
     if (!a) return home();
-    const x = a.steps[a.cursor], next = a.steps[a.cursor+1];
+    const x = a.steps[a.cursor], next = a.steps[T.nextCursor(a)];
     const intensity = T.levels[a.intensity || a.mode] || T.levels.medium;
     const label = a.release && ['recovery','mobility'].includes(a.kind) ? T.modeName[a.kind] : intensity.name;
     const h = `<div class="line between workout-heading"><span class="eyebrow">${e(a.program ? T.programs[a.program]?.name : 'Прежняя программа')} · ${e(label)}</span>
@@ -228,7 +257,7 @@
     if (a.phase === 'rest') return h+`<section class="card rest-screen"><h1>Восстанови дыхание</h1>${timer(a)}
       <div class="segmented">${action('extend','+15 сек','',15)}${action('extend','+30 сек','',30)}${action('skip-rest','Пропустить','text')}</div>
       <p class="next"><small>Далее</small><b>${e(next?.name || 'Итог занятия')}</b></p>
-      ${a.release && next ? `<p>${e(doseLabel({...next,rest:T.restAfter(a.steps,a.cursor+1)}))}</p><p class="muted">${e(guidance(next))}</p>${stepTechnique(next,true)}` : ''}
+      ${a.release && next ? `<p>${e(doseLabel({...next,rest:T.restAfter(a.steps,T.nextCursor(a))}))}</p><p class="muted">${e(guidance(next))}</p>${stepTechnique(next,true)}` : ''}
       ${action('next', next?.name === x?.name ? 'Следующий подход' : 'Продолжить','primary full','',
        'id="next-set" '+(T.remaining(a)>0?'disabled':''))}
       <p class="muted">${a.release ? 'После отдыха откроется подготовка. Следующий подход начинается по кнопке.' : 'После сигнала нажми «Продолжить», когда будешь готов.'} На заблокированном экране iOS сигнал может не прозвучать.</p></section>`;
@@ -330,6 +359,19 @@
     const dose = l.actualSeconds != null ? l.actualSeconds + ' сек' : l.rep != null && l.rep !== '' ? l.rep + ' повт.' : 'Выполнено';
     return dose+(l.sides ? ' на сторону' : l.side ? ' · '+l.side : '')+(l.kg ? ' · '+l.kg+' кг' : '')+(l.effort ? ' · '+l.effort : '');
   }
+  function nutritionPanel() {
+    const data=T.wellness(state),trend=T.massTrend(state);
+    const note={unknown:'Сон, вода и доступная еда помогают выдерживать нагрузку.',steady:'При регулярном питании оценивай изменения по нескольким неделям.',variable:'Когда еды мало, отмечай это перед занятием. В такие дни подойдёт облегчённая нагрузка или отдых.',limited:'При частой нехватке еды выбирай посильную нагрузку для поддержания формы. Для набора массы нужен устойчивый доступ к питанию.'}[data.food];
+    return `<details class="card settings-section"><summary><b>Питание и замеры</b><small>По желанию · только на этом устройстве</small></summary>
+      <p>${note}</p><p class="muted">${trend?'Разница средних от '+dateLabel(trend.from)+' до '+dateLabel(trend.to)+': '+(trend.change>0?'+':'')+trend.change.toFixed(1)+' кг.':'Для сравнения нужно несколько недель измерений.'} Вес может колебаться от дня к дню.</p>
+      <form data-form="wellness"><div class="form-grid">
+      <label>Обычный доступ к еде<select name="food">${Object.entries(T.foodLabels).map(([k,n])=>option(k,n,data.food)).join('')}</select></label>
+      <label>Замер<select name="kind">${option('','Без замера','')}${Object.entries(T.measurementLabels).map(([k,n])=>option(k,n,'')).join('')}</select></label>
+      <label>Дата<input name="date" type="date" value="${T.dateKey()}"></label>
+      <label>Обхват, см<input name="cm" type="number" step="0.1" min="1" max="300" inputmode="decimal"></label></div>
+      <button class="primary full">Сохранить</button></form>
+      ${data.measurements.filter(x=>x.date<=T.dateKey()).slice(-8).reverse().map(x=>'<p class="history-row">'+dateLabel(x.date)+' · '+T.measurementLabels[x.kind]+' · '+e(x.cm)+' см</p>').join('')}</details>`;
+  }
   let legacyDate;
   function legacy() {
     const entry = state.sessions[legacyDate], plan = T.legacyPlan(state,legacyDate);
@@ -394,7 +436,7 @@
       ${option('','Выбери упражнение',progressExercise)}${names.map(([id,n]) => option(id,n,progressExercise)).join('')}</select></label>
       ${recent.length ? `<p class="line">${bestSec ? pill('Лучшее удержание · '+bestSec+' сек') : ''}
         ${bestRep ? pill('С чистой техникой · '+bestRep+' повт.') : ''}${bestKg ? pill('Записанная нагрузка · '+bestKg+' кг') : ''}</p>` : ''}
-      ${progressExercise ? (()=>{const series=T.exerciseTrend(state,progressExercise);return series?'<h3>Динамика подходов</h3><p class="muted">'+(series.kg==null?'Без указанного отягощения':series.quantity+' × '+series.kg+' кг')+(series.sides?' · на сторону':'')+(series.tempo?' · '+e(series.tempo):' · темп не записан')+(series.bandType?' · '+e(bandTypes[series.bandType]||series.bandType):'')+' · лучшая чистая запись за день.</p>'+trendChart(series,series.timed?'сек':'повт.'):'<p class="muted">Нет сопоставимых чистых силовых подходов.</p>';})() : ''}
+      ${progressExercise ? (()=>{const series=T.exerciseTrend(state,progressExercise);return series?'<h3>Динамика подходов</h3><p class="muted">'+(series.kg==null?'Без указанного отягощения':(series.quantity?series.quantity+' × ':'')+series.kg+' кг')+(series.side?' · '+e(series.side):series.sides?' · на сторону':'')+(series.tempo?' · '+e(series.tempo):' · темп не записан')+(series.bandType?' · '+e(bandTypes[series.bandType]||series.bandType):'')+' · лучшая чистая запись за день.</p>'+trendChart(series,series.timed?'сек':'повт.'):'<p class="muted">Нет сопоставимых чистых силовых подходов.</p>';})() : ''}
       ${recent.map(l => `<div class="history-row">${dateLabel(l.date)} · ${e(resultText(l))}</div>`).join('')}` :
       '<p class="muted">Здесь появятся записанные подходы, удержания и повторения.</p>'}</section>
       <details class="card settings-section"><summary><b>История тренировок</b><small>Все сохранённые занятия</small></summary>${sessions.map(({r,d,entry}) => r ? `<details class="history-row"><summary>
@@ -402,9 +444,7 @@
       ${r.logs.map(l => `<div class="history-row"><b>${e(l.name)}</b><small>${e(resultText(l))}</small></div>`).join('')}</details>` :
       `<div class="line between history-row"><span>${dateLabel(d)} · ${e(T.legacyPlan(state,d).title)}${entry.finished ? ' ✓' : ''}</span>
       ${action('open-legacy','Открыть','text',d)}</div>`).join('') || '<p class="muted">Завершённые и сохранённые занятия появятся здесь.</p>'}</details>
-      <section class="card"><h2>Питание и восстановление</h2><p>Для набора массы добавляй еду постепенно. Включай в рацион достаточное количество белка и давай себе время на сон и восстановление.</p>
-      
-      </section>`;
+      ${nutritionPanel()}`;
   }
   function weightChart(weights) {
     const lo = Math.min(...weights.map(x=>x.kg))-.25, hi = Math.max(...weights.map(x=>x.kg))+.25;
@@ -672,6 +712,7 @@
     switch (act) {
     case 'tab': alternate=false; paint(value); break;
     case 'choose-day': selectedDay=Number(value); paint('plan'); break;
+    case 'clear-context': go(s=>T.saveContext(s,null)); break;
     case 'begin':
       if (T.build(state,Date.now(),tab==='plan'?selectedDay:null).intensity === 'hard' && !confirm('Оставляй 1–2 правильных повторения в запасе. При боли или головокружении остановись. Начать?')) return;
       if (change(s => T.start(s,Date.now(),tab==='plan'?selectedDay:null) || false)) { unlock(); paint('workout'); }
@@ -691,12 +732,12 @@
     case 'resume': unlock(); paint('workout'); tick(); break;
     case 'calibration': {const x=a?.steps[a.cursor],input=document.querySelector('#calibration-actual'),n=Number(input?.value);if(!x?.calibration||a.phase!=='work'||!Number.isInteger(n)||n<1||n>30){announce('Введи фактическое число от 1 до 30.');break;}go((s,current)=>T.mark(current,{value:n,kg:x.kg,technique:true,effort:'В самый раз'}));break;}
     case 'clear-pain': {if(confirm('Подтверждай только если движение снова безопасно и не вызывает боли. При сохраняющейся боли обратись к специалисту. Снять ограничение?')){if(change(s=>T.clearedPain(s,value)))paint('profile',false);}break;}
-    case 'rebuild-active': {if(!a?.release||a.logs.length||a.phase!=='prep')break;if(confirm('Заменить ещё не начатый план текущими настройками?')){if(change(s=>{const old=T.active(s);if(!old||old.logs.length||old.phase!=='prep')return false;const day=old.program===T.profile(s).program?old.day:null;s.v4.active=null;return !!T.start(s,Date.now(),day);}))paint('workout');}break;}
+    case 'rebuild-active': {if(!a?.release||a.logs.length||a.phase!=='prep')break;if(confirm('Заменить ещё не начатый план текущими настройками?')){if(change(s=>{const old=T.active(s);if(!old||old.logs.length||old.phase!=='prep')return false;const day=old.program===T.profile(s).program?old.day:null;const now=Date.now();if(!T.build(s,now,day).steps.length){announce('При текущих условиях новое занятие недоступно.');return false;}s.v4.active=null;return !!T.start(s,now,day);}))paint('workout');}break;}
     case 'target': {
       const x = a?.steps[a.cursor];
       if (!a?.release || a.phase !== 'work' || !x || x.calibration) break;
       if (x.seconds && T.remaining(a) && !confirm('Таймер ещё идёт. Записать полный назначенный интервал?')) break;
-      go((s,current)=>T.mark(current,{value:x.target,kg:x.kg,technique:true,effort:value==='easy'?'Легко':value==='hard'?'Тяжело':'В самый раз'}));
+      go((s,current)=>T.mark(current,{value:x.target,kg:x.kg,technique:true,effort:value==='easy'?'Легко':value==='hard'?'Тяжело':value==='normal'?'В самый раз':''}));
       break;
     }
     case 'reset-work':
@@ -800,7 +841,25 @@
     const form=event.target, data=new FormData(form);
     if (!form.dataset.form) return;
     event.preventDefault();
+    if(form.dataset.form==='context'){
+      const choice=data.get('time-choice');
+      const minutes=choice==='custom'?Number(data.get('minutes')):Number(choice);
+      if(choice==='custom'&&(!Number.isInteger(minutes)||minutes<10||minutes>130)){announce('Укажи от 10 до 130 минут.');return;}
+      const input=Object.fromEntries(['location','food','bandType','bandKg'].map(k=>[k,data.get(k)]));
+      for(const k of ['lowSleep','lowEnergy','lowWater','ill','dizzy','pain','quiet','noFloor','noSteps','noReach'])input[k]=data.get(k)==='on';
+      for(const k of ['equipment','soreness'])input[k]=data.getAll(k);
+      input.weights=String(data.get('weights')||'').trim().split(/[;\s]+/).filter(Boolean).map(n=>Number(n.replace(',','.')));
+      if(input.location==='temporary'&&input.equipment.includes('dumbbell')&&(!input.weights.length||input.weights.length>8||input.weights.some(n=>!Number.isFinite(n)||n<=0||n>200))){announce('Укажи вес каждой гантели, например 5; 5.');return;}
+      if(input.location==='temporary'&&input.equipment.includes('band')&&(!input.bandType||!(Number(input.bandKg)>0&&Number(input.bandKg)<=100))){announce('Укажи тип и номинал резины.');return;}
+      if(change(s=>T.saveContext(s,{...input,minutes})))paint(tab,false);
+      return;
+    }
     if(form.dataset.form==='goals'){const values=Object.fromEntries(Object.keys(T.goalSpecs).map(k=>[k,Number(data.get(k))]));if(!change(s=>T.saveGoals(s,values))){announce('Проверь значения целей.');return;}paint('progress',false);return;}
+    if(form.dataset.form==='wellness'){
+      const kind=data.get('kind'),cm=data.get('cm');
+      if((!kind&&cm)||!change(s=>T.saveWellness(s,data.get('food'),kind?{kind,date:data.get('date'),cm:Number(cm)}:null))){announce('Проверь дату, вид замера и обхват.');return;}
+      paint('progress',false);return;
+    }
     if(form.dataset.form==='split'){const cm=data.get('cm');if(cm==null||String(cm).trim()===''||!change(s=>T.saveSplit(s,String(data.get('kind')),Number(cm),String(data.get('date')))))return;paint('progress',false);return;}
     if (form.dataset.form === 'weight') {
       const date=String(data.get('date')),kg=Number(data.get('kg'));

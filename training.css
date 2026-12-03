@@ -209,3 +209,10 @@ details > summary { min-height: 44px; cursor: pointer; padding: .58rem .05rem; }
 
 /* 4.6 primary and secondary load */
 .muscle-track{display:flex;overflow:hidden}.muscle-track i{height:100%;display:block;background:#729697}.target strong{overflow-wrap:normal}.muscle-row b{font-size:.77rem}
+.check-in form, .context-grid { display:grid; gap:.75rem; min-width:0; }
+.check-in form { margin-top:.85rem; }
+.context-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.context-grid label, .context-grid input, .context-grid select { min-width:0; max-width:100%; }
+.context-grid label { overflow-wrap:anywhere; }
+.check-in fieldset { min-width:0; margin:0; }
+@media(max-width:390px) { .context-grid { grid-template-columns:minmax(0,1fr); } }

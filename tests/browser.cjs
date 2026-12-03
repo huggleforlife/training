@@ -23,7 +23,7 @@ async function run() {
   assert.equal(dirname(work),__dirname);
   assert.match(basename(work),/^\.browser-/);
   const browser = spawn(chrome,[
-    '--headless=new','--disable-gpu',...(process.env.TRAINING_SOFTWARE === '1' ? ['--in-process-gpu','--disable-software-rasterizer','--disable-gpu-compositing'] : []),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
+    '--headless=new','--disable-gpu',...(process.env.TRAINING_SOFTWARE === '1' ? ['--in-process-gpu','--use-angle=swiftshader','--disable-gpu-compositing'] : []),'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
     '--no-first-run','--no-default-browser-check','--disable-background-networking',
     '--disable-component-update','--disable-sync','--no-proxy-server',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost','--user-data-dir='+work,'about:blank',
@@ -102,18 +102,27 @@ async function run() {
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await send('Page.navigate',{url});
     await until(()=>js('!!(window.Training && navigator.serviceWorker.controller && document.querySelector("h1"))'));
-    assert.match(await js('document.title'),/4\.1/);
+    assert.match(await js('document.title'),/5\.0 · Adaptive Coach/);
     await shot('home');
+    await send('Emulation.setDeviceMetricsOverride',{width:320,height:740,deviceScaleFactor:1,mobile:true});
+    await js('document.querySelector(".check-in").open=true');
+    await set('[name="time-choice"]','10');
+    await set('[name="location"]','hotel');
+    await js('document.querySelector("form[data-form=context]").requestSubmit()');
+    assert.equal((await stored()).v4.context.value.minutes,10);
+    assert.ok(await js('document.body.textContent.includes("Сегодня: только собственный вес")'));
+    await js('document.querySelector(".check-in").open=true');
+    assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'));
+    await click('clear-context');
+    assert.equal((await stored()).v4.context,undefined);
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await click('tab','profile');
     assert.equal(await js('document.querySelector("[name=gripperKg]").value'),'45');
     assert.equal(await js('document.querySelector("[name=gear-band]").checked'),false);
     await shot('profile');
     await click('recommend','all');
     assert.equal(await js('document.querySelector("[name=gear-dumbbell]").checked'),false);
-    assert.equal(await js('localStorage.getItem(Training.key)'),null);
-    await click('duration','130');
-    assert.equal(await js('document.querySelector("[name=minutes]").value'),'130');
-    await click('duration','30');
+    assert.equal((await stored()).v4.profile.gear.dumbbell,false);
     await set('[name=intensity]','hard');
     assert.ok(await js('document.querySelector("#settings-preview").textContent.includes("Добавится")'));
     await set('[name=intensity]','medium');
