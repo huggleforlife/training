@@ -92,7 +92,7 @@
     return `<section class="hero active-hero"><p class="eyebrow">ЗАНЯТИЕ СОХРАНЕНО</p><h1>${e(title(a))}</h1>
       <p>Шаг ${Math.min(a.cursor+1,a.steps.length)} из ${a.steps.length} · ${dateLabel(a.date)}</p>
       ${action('resume','Продолжить тренировку <span>↗</span>','primary full')}
-      ${!a.release ? action('restart-old','Сохранить и начать по новому плану','secondary full') : ''}</section>`;
+      ${!a.release ? action('restart-old','Сохранить и начать по новому плану','secondary full') : ''}${a.release&&!a.logs.length&&a.phase==='prep'?action('rebuild-active','Пересобрать по текущему профилю','secondary full'):''}</section>`;
   }
   function title(a) {
     return a.title || TrainingLegacy.plan[a.day]?.title || 'Тренировка прежней версии';
@@ -491,7 +491,7 @@
       ${hint('Влияет только на оповещение. На заблокированном экране iOS сигнал может не прозвучать.')}${recommend('sound')}</details>
       <section class="card sticky-preview"><button class="primary full">Применить настройки</button><details><summary>Посмотреть изменения в тренировке</summary><div id="settings-preview" aria-live="polite">${settingsPreview(candidate)}</div></details>${action('cancel-draft','Отменить изменения','text full')}</section>
       </form>
-      <details class="card settings-section"><summary><b>Резервная копия и обновления</b></summary><p>Дневник хранится в этом браузере. Импорт заменяет текущие записи после подтверждения.</p>
+      ${T.blockedPain(state).length?'<section class="card"><h2>Ограничения после боли</h2><p>Движения исключены из новых планов. Возвращайся только после восстановления.</p>'+T.blockedPain(state).map(id=>'<div class="line between"><span>'+e(C.items[id].name)+'</span>'+action('clear-pain','Снять ограничение','text',id)+'</div>').join('')+'</section>':''}<details class="card settings-section"><summary><b>Резервная копия и обновления</b></summary><p>Дневник хранится в этом браузере. Импорт заменяет текущие записи после подтверждения.</p>
       <div class="line">${action('export','Скачать дневник','secondary')}${seenRaw ? action('export-original','Скачать исходные данные','text') : ''}</div>
       <label>Восстановить из JSON<input type="file" id="import" accept=".json,application/json"></label>
       ${localRollback() ? action('rollback','Восстановить предыдущую копию','secondary full') : ''}
@@ -514,8 +514,8 @@
       <h3>Черновик · ${e(draft.title)}</h3>${planSummary(draft)}
       ${added.length ? '<h4>Добавится</h4><ul>'+added.join('')+'</ul>' : ''}
       ${removed.length ? '<h4>Уберётся</h4><ul>'+removed.join('')+'</ul>' : ''}
-      ${!added.length && !removed.length ? '<p>Назначения совпадают.</p>' : ''}
-      ${T.active(state) ? '<p>Изменения относятся к следующему занятию. Текущая тренировка сохранится.</p>' : ''}${planDetails(draft)}`;
+      ${!added.length && !removed.length ? '<p>Ближайшее назначение совпадает. Изменения могут затронуть другие дни цикла.</p>' : ''}
+      ${T.active(state) ? '<p>Начатый план сохранён. Если в нём ещё нет подходов, на главной можно пересобрать его по новым настройкам.</p>' : ''}${planDetails(draft)}`;
   }
   function readProfile(data) {
     const raw = String(data.get('weights') ?? '').trim();
@@ -690,6 +690,8 @@
     }
     case 'resume': unlock(); paint('workout'); tick(); break;
     case 'calibration': {const x=a?.steps[a.cursor],input=document.querySelector('#calibration-actual'),n=Number(input?.value);if(!x?.calibration||a.phase!=='work'||!Number.isInteger(n)||n<1||n>30){announce('Введи фактическое число от 1 до 30.');break;}go((s,current)=>T.mark(current,{value:n,kg:x.kg,technique:true,effort:'В самый раз'}));break;}
+    case 'clear-pain': {if(confirm('Подтверждай только если движение снова безопасно и не вызывает боли. При сохраняющейся боли обратись к специалисту. Снять ограничение?')){if(change(s=>T.clearedPain(s,value)))paint('profile',false);}break;}
+    case 'rebuild-active': {if(!a?.release||a.logs.length||a.phase!=='prep')break;if(confirm('Заменить ещё не начатый план текущими настройками?')){if(change(s=>{const old=T.active(s);if(!old||old.logs.length||old.phase!=='prep')return false;const day=old.program===T.profile(s).program?old.day:null;s.v4.active=null;return !!T.start(s,Date.now(),day);}))paint('workout');}break;}
     case 'target': {
       const x = a?.steps[a.cursor];
       if (!a?.release || a.phase !== 'work' || !x || x.calibration) break;
@@ -810,8 +812,8 @@
     if (!candidate) { announce('Проверь числовые поля, список гантелей и оставь хотя бы один приоритет Hybrid.'); return; }
     if (commit(candidate)) {
       profileDraft = undefined;
-      announce('Профиль сохранён.');
-      paint(tab,false);
+      announce(T.active(state)?'Профиль сохранён. Начатый план не изменён.':'Профиль сохранён. Следующая тренировка пересчитана.');
+      paint('home');
     }
   });
   window.addEventListener('storage', event => {
