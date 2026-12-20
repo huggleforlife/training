@@ -23,6 +23,7 @@
   let selectedDay=null;
   let tab='home', state, seenRaw, saveBlocked=false, storageMessage='', waiting, registration, audio;
   let alternate = false, progressExercise = '';
+  let playing = null;
 
   try {
     seenRaw = localStorage.getItem(T.key);
@@ -68,6 +69,7 @@
       (waiting ? action('update','Обновить приложение','secondary') : '');
   }
   function paint(target = tab, focus = true) {
+    stopDemonstration();
     tab = target;
     const focusId = !focus ? document.activeElement?.id : '';
     if (focus) {
@@ -205,18 +207,87 @@
     if (x.block === 'warm') return 'Двигайся постепенно и оставляй достаточно сил для основных подходов.';
     return 'Мягкая амплитуда, спокойное дыхание. Остановись при боли, избегай рывков и пружин.';
   }
+  const baselineHolds = new Set(['plank','side-plank','bear','balance','stance']);
+  const demonstration = id => window.TrainingDemonstrations?.get(id);
+  const oppositeSide = Object.freeze({левое:'правое',правое:'левое',левого:'правого',правого:'левого',
+    левой:'правой',правой:'левой',левая:'правая',правая:'левая',влево:'вправо',вправо:'влево'});
+  function phaseLabel(label, mirror) {
+    return mirror ? label.replace(/(^|[^А-Яа-яЁё])(левое|правое|левого|правого|левой|правой|левая|правая|влево|вправо)(?=$|[^А-Яа-яЁё])/giu,
+      (_, prefix, word) => {
+        const lower = word.toLowerCase(), swapped = oppositeSide[lower];
+        return prefix + (word === lower ? swapped : swapped[0].toUpperCase()+swapped.slice(1));
+      }) : label;
+  }
   function visual(x,mirror=false) {
-    if (!x?.pose || !P.count(x.pose)) return '';
-    const count = P.count(x.pose);
-    const frameNames=x.id==='tuck-extension'?['Старт','Первая нога','Снова старт','Вторая нога']:['Старт','Движение','Финиш'];
-    return `<figure class="visual"><canvas width="640" height="390" data-pose="${e(x.pose)}" data-frame="0" data-view="0"
-      data-mirror="${mirror ? '1' : '0'}" role="img" aria-label="${e(x.name)} · исходное положение">Положение тела описано в инструкции ниже.</canvas>
+    const demo = demonstration(x.id);
+    const poseId = demo?.poseId ?? (demo?.pose ? x.id : x.pose ?? x.id);
+    const count = demo?.labels.length ?? P.count(x.pose);
+    if (!count) return '';
+    const first = baselineHolds.has(x.id) || demo?.kind==='hold' ? count-1 : 0;
+    const frameNames = demo?.labels ?? (baselineHolds.has(x.id) ? ['Подготовка','Удержание'] :
+      x.id==='tuck-extension' ? ['Старт','Первая нога','Снова старт','Вторая нога'] :
+      ['Старт','Движение','Финиш']);
+    return `<figure class="visual"><canvas width="640" height="390" data-pose="${e(poseId)}" data-exercise="${e(x.id)}" data-frame="${first}" data-view="0"
+      data-mirror="${mirror ? '1' : '0'}" role="img" aria-label="${e(x.name)} · ${e(phaseLabel(frameNames[first],mirror))}">Положение тела описано в инструкции ниже.</canvas>
       <figcaption><div class="frame-row" aria-label="Кадры упражнения">${Array.from({length:count},(_,i) =>
-        action('frame',frameNames[i],i===0?'selected':'',i,`aria-pressed="${i===0}"`)).join('')}</div>
-      <div class="line">${action('view','Ракурс','text')}${x.sides || x.family === 'box' ? action('mirror','Другая сторона','text') : ''}</div></figcaption></figure>`;
+        count === 1 ? `<span>${e(phaseLabel(frameNames[0],mirror))}</span>` : action('frame',e(phaseLabel(frameNames[i],mirror)),i===first?'selected':'',i,`aria-pressed="${i===first}"`)).join('')}</div>
+      <div class="line visual-controls">${demo?.sample ? action('demo-play','Воспроизвести','secondary') : ''}
+      ${action('view','Ракурс','text')}${x.sides || x.family === 'box' ? action('mirror','Другая сторона','text','','aria-pressed="'+mirror+'"') : ''}</div>
+      ${demo ? `<small class="muted demo-status">${e(demo.note ?? 'Эскиз техники · ожидает визуальной проверки')}<br>Упрощённая схема без медицинской проверки.</small>` : ''}</figcaption></figure>`;
   }
   function paintPose(canvas) {
-    P.render(canvas,canvas.dataset.pose,Number(canvas.dataset.frame || 0),Number(canvas.dataset.view || 0),canvas.dataset.mirror === '1');
+    const {pose,exercise,frame,view,mirror,time} = canvas.dataset;
+    const demo = demonstration(exercise);
+    const model = time === undefined ? demo?.pose?.(Number(frame)) : demo?.sample?.(Number(time));
+    P.render(canvas,pose,Number(frame || 0),Number(view || 0),mirror === '1',
+      model && playing?.canvas === canvas ? {...model,preview:true} : model);
+    if (canvas.hidden) {
+      const label = canvas.getAttribute?.('aria-label');
+      if (label) canvas.nextElementSibling?.setAttribute?.('aria-label',label);
+      if (demo?.sample) {
+        const play = canvas.closest('figure')?.querySelector('[data-act="demo-play"]');
+        if (play) play.hidden = true;
+      }
+    }
+  }
+  function stopDemonstration() {
+    if (!playing) return;
+    const {button,frame} = playing;
+    playing = null;
+    cancelAnimationFrame(frame);
+    button.textContent = 'Воспроизвести';
+  }
+  function playDemonstration(canvas,button) {
+    const wasPlaying = playing?.canvas === canvas;
+    stopDemonstration();
+    if (wasPlaying || !window.requestAnimationFrame || canvas.hidden) return;
+    const demo = demonstration(canvas.dataset.exercise);
+    const start = Number(canvas.dataset.time ?? demo.times?.[Number(canvas.dataset.frame)] ?? (canvas.dataset.frame==='1' ? demo.peakTime : 0));
+    const player = {canvas,button,frame:null,origin:null,last:-Infinity};
+    playing = player;
+    button.textContent = 'Пауза показа';
+    const figure = button.closest('figure');
+    for (const control of figure.querySelectorAll('[data-act="frame"]')) {
+      control.classList.remove('selected');
+      control.setAttribute('aria-pressed','false');
+    }
+    canvas.setAttribute('aria-label',canvas.getAttribute('aria-label').split(' · ')[0]+' · показ движения');
+    function tickDemo(now) {
+      if (playing !== player) return;
+      if (!canvas.isConnected || document.hidden || canvas.closest('details:not([open])')) {
+        stopDemonstration();
+        return;
+      }
+      player.origin ??= now;
+      if (now-player.last >= 33) {
+        canvas.dataset.time = String(start + (now-player.origin)/1000);
+        paintPose(canvas);
+        player.last = now;
+      }
+      if (canvas.hidden) { stopDemonstration(); return; }
+      player.frame = requestAnimationFrame(tickDemo);
+    }
+    player.frame = requestAnimationFrame(tickDemo);
   }
   function technique(x,mirror,planned=false,open=false) {
     if (!x) return '';
@@ -230,7 +301,7 @@
       <p><b>Как изменить нагрузку</b> · ${e(planned ? 'Используй подсказку к назначению и доступные замены.' : easier ? 'Попробуй «'+easier.name+'».' : 'Начни с меньшей амплитуды и снизь темп.')}
       ${e(planned ? '' : harder ? ' Когда движение даётся уверенно, оцени «'+harder.name+'».' : ' Увеличивай нагрузку только при устойчивой технике.')}</p>
       <p class="muted">При боли, головокружении или недомогании прерви подход.</p>
-      ${!x.pose?'<small>Текстовая инструкция · без проверенной демонстрации.</small>':''}
+      ${!x.pose && !demonstration(x.id)?'<small>Текстовая инструкция · без проверенной демонстрации.</small>':''}
       </div></details>`;
   }
   function timer(a) {
@@ -263,7 +334,8 @@
       <p class="muted">${a.release ? 'После отдыха откроется подготовка. Следующий подход начинается по кнопке.' : 'После сигнала нажми «Продолжить», когда будешь готов.'} На заблокированном экране iOS сигнал может не прозвучать.</p></section>`;
     if (a.release) return h+releaseStep(a,x);
     const aliases = {'Перемещения':'steps','Лёгкий бой с тенью':'shadow','Свободный бой с тенью':'shadow'};
-    const card = C.items[x.id || aliases[x.name]] || Object.values(C.items).find(item => item.name === x.name);
+    const item = C.items[x.id || aliases[x.name]] || Object.values(C.items).find(item => item.name === x.name);
+    const card = item && T.poseVerified(item.id) ? item : item && {...item,pose:null};
     const target = x.target || x.seconds || Number(String(x.reps).match(/\d+/)?.[0]) || 8;
     const perSide = x.sides || /на (каждую|сторону)/.test(x.sideLabel || x.reps || '');
     const last = x.previous || (x.id ? T.lastSets(T.records(state),x.id)[0] :
@@ -766,11 +838,15 @@
       }
       break;
     }
+    case 'demo-play':
     case 'frame':
     case 'view':
     case 'mirror': {
       const figure = button.closest('figure'), canvas = figure.querySelector('canvas');
+      if (act === 'demo-play') { playDemonstration(canvas,button); break; }
       if (act === 'frame') {
+        stopDemonstration();
+        delete canvas.dataset.time;
         canvas.dataset.frame=value;
         for (const control of figure.querySelectorAll('[data-act="frame"]')) {
           control.classList.toggle('selected',control===button);
@@ -779,7 +855,23 @@
         canvas.setAttribute('aria-label', canvas.getAttribute('aria-label').split(' · ')[0]+' · '+button.textContent);
       }
       if (act === 'view') canvas.dataset.view=String((Number(canvas.dataset.view)+1)%3);
-      if (act === 'mirror') canvas.dataset.mirror=canvas.dataset.mirror==='1'?'0':'1';
+      if (act === 'mirror') {
+        canvas.dataset.mirror=canvas.dataset.mirror==='1'?'0':'1';
+        const mirror = canvas.dataset.mirror==='1';
+        button.setAttribute('aria-pressed',String(mirror));
+        const labels = demonstration(canvas.dataset.exercise)?.labels;
+        if (labels?.length > 1) {
+          for (const control of figure.querySelectorAll('[data-act="frame"]')) {
+            const original = labels[Number(control.dataset.value)];
+            if (original) control.textContent = phaseLabel(original, mirror);
+          }
+          if (canvas.dataset.time === undefined) {
+            const original = labels[Number(canvas.dataset.frame)];
+            if (original) canvas.setAttribute('aria-label',
+              canvas.getAttribute('aria-label').split(' · ')[0]+' · '+phaseLabel(original, mirror));
+          }
+        }
+      }
       paintPose(canvas);
       break;
     }
@@ -878,13 +970,20 @@
   window.addEventListener('storage', event => {
     if (event.key === T.key || event.key === null) announce('Дневник изменился в другой вкладке. Перезагрузи страницу перед следующим изменением.');
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopDemonstration();
+    else tick();
+  });
+  window.addEventListener('pagehide',stopDemonstration);
   window.addEventListener('pageshow',tick);
   setInterval(tick,250);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    const controlled = !!navigator.serviceWorker.controller;
+    let controller = navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (controlled && waiting) location.reload();
+      const current = navigator.serviceWorker.controller;
+      const updated = controller && current && current !== controller;
+      controller = current;
+      if (updated) location.reload();
     });
     navigator.serviceWorker.register('./sw.js').then(reg => {
       registration=reg;

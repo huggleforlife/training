@@ -129,20 +129,24 @@ window.TrainingPoses = (() => {
   const xyz = p => [p[0],p[1],p[2] || 0];
   const metal = [192,218,224], dark = [66,106,121], joint = [117,154,168], lime = [198,235,113], black = [74,88,98];
 
-  function render(canvas,id,step = 0,view = 0,mirror = false) {
+  function render(canvas,id,step = 0,view = 0,mirror = false, demonstration = null) {
     id = id === 'db-squat' ? 'loadedSquat' : id;
-    const grip = id === 'grip' || id === 'finger';
-    if (!grip && !frames[id]) return false;
+    const detail = demonstration?.detail;
+    const grip = !demonstration && (id === 'grip' || id === 'finger');
+    if (!demonstration && !grip && !frames[id]) return false;
+    const onFloor = demonstration?.floor ?? floorNames.has(id);
+    const props = demonstration ? demonstration.equipment : equipment[id];
     let ctx;
     try { ctx=canvas.getContext?.('2d'); } catch { /* Use the vector fallback. */ }
     const width = canvas.width, height = canvas.height;
-    const az = (id === 'wall-push' || id === 'leg-stretch' ? -.36 : -.59) + view * .5;
-    const tilt = floorNames.has(id) ? .43 : .19;
+    const az = demonstration ? [demonstration.view ?? -.68, 0, detail ? .82 : Math.PI/2][view] :
+      (id === 'wall-push' || id === 'leg-stretch' ? -.36 : -.59) + view * .5;
+    const tilt = detail ? [.52,.12,1.14][view] : demonstration?.tilt ?? (onFloor ? .43 : .19);
     const gaze = [Math.sin(az)*Math.cos(tilt),Math.sin(tilt),Math.cos(az)*Math.cos(tilt)];
     const right = [Math.cos(az),0,-Math.sin(az)];
     const up = cross3(gaze,right);
-    const zoom = height * (grip ? .85 : .5);
-    const center = [0,grip ? .54 : floorNames.has(id) ? .36 : .80,0];
+    const zoom = height * (demonstration?.zoom ?? (grip ? .85 : .5));
+    const center = demonstration?.center ?? [0,grip ? .54 : onFloor ? .36 : .80,0];
     function project(p) {
       p = sub([p[0],p[1],p[2]*(mirror ? -1 : 1)],center);
       return [width/2 + dot(p,right)*zoom,height*.49 - dot(p,up)*zoom,dot(p,gaze)];
@@ -163,7 +167,7 @@ window.TrainingPoses = (() => {
       ctx.lineWidth = lineWidth;
       ctx.stroke();
     }
-    if (ctx && !grip) {
+    if (ctx && !grip && !detail) {
       for (let i=-7;i<=7;i++) {
         stroke([i*.23,0,-1.4],[i*.23,0,1.4],'#29404c');
         stroke([-1.6,0,i*.2],[1.6,0,i*.2],'#29404c');
@@ -195,10 +199,11 @@ window.TrainingPoses = (() => {
       const point = (lat,lon) => plus(c,plus(scale(a,Math.cos(lat)*Math.cos(lon)),
         plus(scale(b,Math.sin(lat)),scale(d,Math.cos(lat)*Math.sin(lon)))));
       const wind = dot(cross3(a,b),d) * (mirror ? -1 : 1) > 0;
-      for (let i=0;i<12;i++) {
-        const t = (i/12-.5)*Math.PI, u = ((i+1)/12-.5)*Math.PI;
-        for (let j=0;j<20;j++) {
-          const f = j*Math.PI/10, g = (j+1)*Math.PI/10;
+      const rings = demonstration?.preview ? 7 : 12, sectors = demonstration?.preview ? 12 : 20;
+      for (let i=0;i<rings;i++) {
+        const t = (i/rings-.5)*Math.PI, u = ((i+1)/rings-.5)*Math.PI;
+        for (let j=0;j<sectors;j++) {
+          const f = j*2*Math.PI/sectors, g = (j+1)*2*Math.PI/sectors;
           const surface = [point(t,f),point(t,g),point(u,g),point(u,f)];
           face(wind ? surface : surface.reverse(),color);
         }
@@ -218,8 +223,30 @@ window.TrainingPoses = (() => {
       const sides = [[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]];
       for (const side of sides) face((mirror ? side.slice().reverse() : side).map(i => p[i]),color);
     }
+    function dumbbell(center, axis) {
+      limb(plus(center,scale(axis,-.112)),plus(center,scale(axis,.112)),.020,black);
+      for (const sign of [-1,1]) {
+        const plate = plus(center,scale(axis,sign*.081));
+        limb(plus(plate,scale(axis,-.022)),plus(plate,scale(axis,.022)),.047,lime);
+      }
+    }
     let tip,oldTip;
-    if (grip) {
+    // Optional primitives use the same projection, lighting and depth sort in both render paths.
+    const palette = {metal,dark,joint,lime,black,blue:[92,185,227],cloth:[235,170,93]};
+    for (const [c,size,color] of demonstration?.boxes ?? []) block(c,size,palette[color]);
+    for (const [a,b,r,color] of demonstration?.rods ?? []) limb(a,b,r,palette[color]);
+    for (const [c,[x,y,z],color] of demonstration?.ovals ?? [])
+      ellipsoid(c,[x,0,0],[0,y,0],[0,0,z],palette[color]);
+    if (detail) {
+      for (const [a,b,c,d] of demonstration.frame) {
+        limb(a,b,.037,metal);
+        limb(b,c,.033,metal);
+        limb(c,d,.029,metal);
+        sphere(b,.032,joint);
+        sphere(c,.029,joint);
+        sphere(d,.027,metal);
+      }
+    } else if (grip) {
       const palm = [-.1,.53,0];
       limb([-.72,.30,0],[-.26,.49,0],.11,dark);
       ellipsoid(palm,[.19,.07,0],[-.07,.16,0],[0,0,.084],metal);
@@ -241,17 +268,17 @@ window.TrainingPoses = (() => {
       tip = [.26,.53,.20];
       oldTip = [.43,.57,.14];
     } else {
-      const f = frames[id][step % frames[id].length];
+      const f = demonstration?.frame ?? frames[id][step % frames[id].length];
       const p = xyz(f[2]), shoulder = xyz(f[1]), head = xyz(f[0]);
       const bodyAxis = norm(sub(shoulder,p));
       const rot = (f[1][3] || 0) * Math.PI/180;
       const horizontal = [Math.sin(rot),0,Math.cos(rot)];
       const roll = (f[1][4] || 0) * Math.PI/180;
       const flat = plus(scale(horizontal,Math.cos(roll)),scale(norm(cross3(bodyAxis,horizontal)),Math.sin(roll)));
-      const chest = mix(p,shoulder,.69);
+      const chest = plus(mix(p,shoulder,.69),demonstration?.curve ?? [0,0,0]);
       const depths = norm(cross3(bodyAxis,flat));
       ellipsoid(p,scale(depths,.111),scale(bodyAxis,.16),scale(flat,.143),dark);
-      ellipsoid(chest,scale(depths,.121),scale(bodyAxis,.246),scale(flat,.179),metal);
+      ellipsoid(chest,scale(depths,.121),scale(bodyAxis,.246),scale(flat,demonstration?.ribs ?? .179),metal);
       limb(p,chest,.102,metal,.131);
       limb(shoulder,head,.060,joint);
       ellipsoid(head,[.109,0,0],[0,.126,0],[0,0,.090],metal);
@@ -259,8 +286,8 @@ window.TrainingPoses = (() => {
         const sign = i ? -1 : 1;
         const [elbow,hand] = f[3+i];
         const [knee,ankle] = f[5+i];
-        const sh = plus(shoulder,scale(flat,.159*sign));
-        const hip = plus(p,scale(flat,.097*sign));
+        const sh = demonstration?.shoulders?.[i] ?? plus(shoulder,scale(flat,.159*sign));
+        const hip = demonstration?.hips?.[i] ?? plus(p,scale(flat,.097*sign));
         sphere(sh,.080,metal);
         limb(sh,elbow,.061,metal);
         sphere(elbow,.053,joint);
@@ -269,17 +296,26 @@ window.TrainingPoses = (() => {
         limb(hip,knee,.090,dark);
         sphere(knee,.067,joint);
         limb(knee,ankle,.061,metal);
-        const foot = plus(ankle,[floorNames.has(id) && !['bridge','bug','crunch','tuck','floor-press','tuck-extension'].includes(id) ? -.031 : .059,-.026,0]);
-        ellipsoid(foot,[.116,0,0],[0,.037,0],[0,0,.051],black);
-        if (equipment[id] === 'pair' || equipment[id] === 'single' && i===0) {
+        const foot = plus(ankle,demonstration?.footOffsets?.[i] ??
+          [onFloor && !['bridge','bug','crunch','tuck','floor-press','tuck-extension'].includes(id) ? -.031 : .059,-.026,0]);
+        const pitch = demonstration?.footAngles?.[i] ?? 0;
+        const cos = Math.cos(pitch), sin = Math.sin(pitch);
+        ellipsoid(foot,[.116*cos,.116*sin,0],[-.037*sin,.037*cos,0],[0,0,.051],black);
+        if (props === 'pair' || props === 'single' && i===0) {
           const [x,y,z] = hand;
           limb([x,y,z-.115],[x,y,z+.115],.022,black);
           for (const side of [-1,1]) block([x,y,z+side*.088],[.059,.059,.028],lime);
         }
-        if (equipment[id] === 'band') limb([0,.045,sign*.10],hand,.009,lime);
+        if (props === 'band' && !demonstration?.rods) limb([0,.045,sign*.10],hand,.009,lime);
       }
-      if (equipment[id] === 'wall') block([.68,.8,0],[.025,.8,.46],[58,82,95]);
-      if (equipment[id] === 'bench') {
+      for (const weight of demonstration?.weights ?? []) dumbbell(weight.center,weight.axis);
+      if (props === 'wall' && !demonstration?.boxes) block([.68,.8,0],[.025,.8,.46],[58,82,95]);
+      if (props === 'rail') {
+        block([.13,.50,.53],[.037,.50,.042],joint);
+        block([.13,1.006,.50],[.125,.031,.040],joint);
+        block([.13,.025,.53],[.22,.025,.17],dark);
+      }
+      if (props === 'bench') {
         block([.90,.80,0],[.19,.032,.35],joint);
         block([1.0,.38,.25],[.038,.39,.038],dark);
         block([1.0,.38,-.25],[.038,.39,.038],dark);
@@ -287,13 +323,25 @@ window.TrainingPoses = (() => {
       const j = ['squat','loadedSquat','pause-squat','split','lunge','bridge','side'].includes(id) ? 2
         : ['jab','cross','combo','shadow','db-row','band-row','floor-press','bug'].includes(id) ? 3 : 1;
       tip = j === 3 ? f[id === 'cross' || id === 'combo' && step === 2 ? 4 : 3][1] : f[j];
-      const prev = frames[id][step-1];
+      const prev = demonstration ? null : frames[id][step-1];
       if (prev) oldTip = j === 3 ? prev[id === 'cross' || id === 'combo' && step === 2 ? 4 : 3][1] : prev[j];
     }
     faces.sort((a,b) => a.depth-b.depth);
     if (!ctx) {
+      const grid = [];
+      if (demonstration && !detail) {
+        function gridLine(a,b) {
+          const [x1,y1] = project(a), [x2,y2] = project(b);
+          grid.push(`<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)}"/>`);
+        }
+        for (let i=-7;i<=7;i++) {
+          gridLine([i*.23,0,-1.4],[i*.23,0,1.4]);
+          gridLine([-1.6,0,i*.2],[1.6,0,i*.2]);
+        }
+      }
       const svg = `<svg class="pose-fallback" viewBox="0 0 ${width} ${height}" role="img" aria-label="Кадр упражнения">
         <rect width="${width}" height="${height}" fill="#142733"/>
+        <g fill="none" stroke="#29404c">${grid.join('')}</g>
         ${faces.map(({pts,fill}) => `<polygon fill="${fill}" stroke="${fill}" stroke-width="0.9"
           points="${pts.map(([x,y]) => x.toFixed(1)+','+y.toFixed(1)).join(' ')}"/>`).join('')}</svg>`;
       if (canvas.nextElementSibling?.classList.contains('pose-fallback')) canvas.nextElementSibling.outerHTML=svg;
@@ -331,5 +379,11 @@ window.TrainingPoses = (() => {
     }
     return true;
   }
-  return {render, count:id => ['grip','finger'].includes(id) ? 2 : frames[id === 'db-squat' ? 'loadedSquat' : id]?.length || 0};
+  const resolved = id => id === 'db-squat' ? 'loadedSquat' : id;
+  return {
+    render,
+    count:id => ['grip','finger'].includes(id) ? 2 : frames[resolved(id)]?.length || 0,
+    frame:(id,index) => frames[resolved(id)]?.[index],
+    equipment:id => ['grip','finger'].includes(id) ? (id === 'grip' ? 'gripper' : null) : equipment[resolved(id)] ?? null,
+  };
 })();
